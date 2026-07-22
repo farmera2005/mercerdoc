@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../api/client";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
-import type { Cabinet, CabinetFileDetail } from "../types";
+import type { Cabinet, CabinetFile, CabinetFileDetail } from "../types";
 
 export function FileDetail() {
   const { fileId } = useParams<{ fileId: string }>();
@@ -13,6 +13,7 @@ export function FileDetail() {
   const [cabinet, setCabinet] = useState<Cabinet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
 
   async function loadFile() {
     if (!fileId) return;
@@ -71,6 +72,11 @@ export function FileDetail() {
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           {canEdit(user) && (
+            <button className="btn" onClick={() => setShowEdit((v) => !v)}>
+              {showEdit ? "Cancel" : "Edit file"}
+            </button>
+          )}
+          {canEdit(user) && (
             <button className="btn" onClick={() => setShowForm((v) => !v)}>
               {showForm ? "Cancel" : "New section"}
             </button>
@@ -83,6 +89,16 @@ export function FileDetail() {
         </div>
       </div>
 
+      {showEdit && (
+        <EditFileForm
+          file={file}
+          onCancel={() => setShowEdit(false)}
+          onSaved={(updated) => {
+            setFile({ ...updated, sections: file.sections });
+            setShowEdit(false);
+          }}
+        />
+      )}
       {showForm && fileId && (
         <NewSectionForm
           fileId={fileId}
@@ -103,6 +119,77 @@ export function FileDetail() {
           <h2>{section.title}</h2>
         </Link>
       ))}
+    </div>
+  );
+}
+
+function EditFileForm({
+  file,
+  onCancel,
+  onSaved,
+}: {
+  file: CabinetFileDetail;
+  onCancel: () => void;
+  onSaved: (updated: CabinetFile) => void;
+}) {
+  const [title, setTitle] = useState(file.title);
+  const [description, setDescription] = useState(file.description ?? "");
+  const [tags, setTags] = useState(file.tags.join(", "));
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const updated = await api.patch<CabinetFile>(`/files/${file.id}`, {
+        title,
+        description: description || null,
+        tags: tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+      });
+      onSaved(updated);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save file");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Edit file</h2>
+      {error && <div className="error-banner">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor="file-title">Title</label>
+          <input id="file-title" required value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div className="form-group">
+          <label htmlFor="file-description">Description</label>
+          <textarea
+            id="file-description"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <div className="form-group">
+          <label htmlFor="file-tags">Tags (comma separated)</label>
+          <input id="file-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="hr, contracts" />
+        </div>
+        <div className="doc-actions">
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? "Saving..." : "Save"}
+          </button>
+          <button type="button" className="btn" onClick={onCancel} disabled={submitting}>
+            Cancel
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

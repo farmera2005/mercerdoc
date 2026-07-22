@@ -9,7 +9,7 @@ from app.models.file import CabinetFile
 from app.database import get_db
 from app.models.section import Section
 from app.models.user import User
-from app.schemas.section import SectionCreate, SectionOut
+from app.schemas.section import SectionCreate, SectionOut, SectionUpdate
 from app.services import cabinet_access, storage, storage_backends
 from app.services.storage_backends import StorageError
 
@@ -78,4 +78,24 @@ def get_section(section_id: uuid.UUID, db: Session = Depends(get_db), user: User
     if not section:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Section not found")
     cabinet_access.ensure_section_access(db, user, section)
+    return section
+
+
+@section_lookup_router.patch("/{section_id}", response_model=SectionOut)
+def update_section(
+    section_id: uuid.UUID,
+    payload: SectionUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_editor),
+):
+    section = db.get(Section, section_id)
+    if not section:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Section not found")
+    cabinet_access.ensure_section_access(db, user, section)
+    if payload.title is not None:
+        section.title = payload.title
+    if payload.position is not None:
+        section.position = payload.position
+    db.commit()
+    db.refresh(section)
     return section

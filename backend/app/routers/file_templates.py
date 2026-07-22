@@ -8,7 +8,7 @@ from app.core.security import require_admin, require_editor
 from app.database import get_db
 from app.models.file_template import FileTemplate
 from app.models.user import User
-from app.schemas.file_template import FileTemplateCreate, FileTemplateOut
+from app.schemas.file_template import FileTemplateCreate, FileTemplateOut, FileTemplateUpdate
 
 router = APIRouter(prefix="/api/file-templates", tags=["file-templates"])
 
@@ -29,6 +29,27 @@ def create_file_template(
         created_by=user.id,
     )
     db.add(template)
+    db.commit()
+    db.refresh(template)
+    return template
+
+
+@router.patch("/{template_id}", response_model=FileTemplateOut)
+def update_file_template(
+    template_id: uuid.UUID,
+    payload: FileTemplateUpdate,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_editor),
+):
+    template = db.get(FileTemplate, template_id)
+    if not template:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
+    if payload.name is not None:
+        template.name = payload.name
+    if payload.description is not None:
+        template.description = payload.description
+    if payload.section_titles is not None:
+        template.section_titles = payload.section_titles
     db.commit()
     db.refresh(template)
     return template

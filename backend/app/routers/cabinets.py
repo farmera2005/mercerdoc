@@ -9,7 +9,7 @@ from app.core.security import require_admin, require_viewer
 from app.database import get_db
 from app.models.cabinet import Cabinet, CabinetAccess, StorageType
 from app.models.user import User
-from app.schemas.cabinet import CabinetAccessGrant, CabinetAccessOut, CabinetCreate, CabinetOut
+from app.schemas.cabinet import CabinetAccessGrant, CabinetAccessOut, CabinetCreate, CabinetOut, CabinetUpdate
 from app.services import cabinet_access, storage, storage_backends
 from app.services.storage_backends import StorageError
 
@@ -69,6 +69,25 @@ def create_cabinet(
 @router.get("/{cabinet_id}", response_model=CabinetOut)
 def get_cabinet(cabinet_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     return cabinet_access.get_cabinet_or_404(db, user, cabinet_id)
+
+
+@router.patch("/{cabinet_id}", response_model=CabinetOut)
+def update_cabinet(
+    cabinet_id: uuid.UUID,
+    payload: CabinetUpdate,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    cabinet = db.get(Cabinet, cabinet_id)
+    if not cabinet:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cabinet not found")
+    if payload.name is not None:
+        cabinet.name = payload.name
+    if payload.description is not None:
+        cabinet.description = payload.description
+    db.commit()
+    db.refresh(cabinet)
+    return cabinet
 
 
 @router.delete("/{cabinet_id}", status_code=status.HTTP_204_NO_CONTENT)

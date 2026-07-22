@@ -25,6 +25,11 @@ cabinets, and find anything again with semantic search.
 5. **Robust search** &mdash; semantic search (Voyage AI embeddings + pgvector cosine similarity) lets you
    search by meaning, not just exact keywords, with optional filters by tag, file, section, and date range.
    Results only ever surface documents from cabinets you have access to.
+6. **Editing** &mdash; cabinets, files, sections, and templates can all be renamed/updated after creation, not
+   just deleted and recreated. Edit permission on a resource always mirrors that resource's create permission
+   (see "Roles" below), so admins can edit everything. **Settings** (admin-only, AI keys and user management)
+   lists every user with an **Edit** action &mdash; change name, email, role, active status, or reset a
+   password &mdash; alongside the existing add/deactivate actions.
 
 ## Architecture
 
@@ -114,8 +119,11 @@ with no access to a cabinet can't tell it exists.
 | Role   | Can do |
 |--------|--------|
 | viewer | View files, sections, documents (in cabinets they have access to); search; download |
-| editor | Everything viewer can, plus create cabinet files/sections, upload documents, trigger rescans |
-| admin  | Everything editor can, plus create/delete cabinets, grant/revoke cabinet access, delete files/sections/documents, manage users |
+| editor | Everything viewer can, plus create *and edit* cabinet files/sections/templates, upload documents, trigger rescans |
+| admin  | Everything editor can, plus create/delete/edit cabinets, grant/revoke cabinet access, delete files/sections/documents, manage users (including editing any user), and access **Settings** &mdash; the only role that can see it, whether from the nav or by URL |
+
+Editing a resource always requires the same role as creating it, so nothing an editor can build is locked to
+admin-only afterwards &mdash; and since admin satisfies every lower check, admins can edit anything above.
 
 ## Cabinets and storage locations
 

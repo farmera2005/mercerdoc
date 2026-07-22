@@ -9,6 +9,11 @@ class SectionCreate(BaseModel):
     position: int = 0
 
 
+class SectionUpdate(BaseModel):
+    title: str | None = None
+    position: int | None = None
+
+
 class SectionOut(BaseModel):
     id: uuid.UUID
     file_id: uuid.UUID

@@ -35,6 +35,11 @@ class CabinetCreate(BaseModel):
         return self
 
 
+class CabinetUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
 class CabinetOut(BaseModel):
     id: uuid.UUID
     name: str

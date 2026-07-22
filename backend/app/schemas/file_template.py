@@ -18,6 +18,22 @@ class FileTemplateCreate(BaseModel):
         return cleaned
 
 
+class FileTemplateUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    section_titles: list[str] | None = None
+
+    @field_validator("section_titles")
+    @classmethod
+    def _non_empty_titles(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return value
+        cleaned = [title.strip() for title in value if title.strip()]
+        if not cleaned:
+            raise ValueError("A template needs at least one section title.")
+        return cleaned
+
+
 class FileTemplateOut(BaseModel):
     id: uuid.UUID
     name: str

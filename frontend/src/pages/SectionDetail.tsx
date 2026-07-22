@@ -21,6 +21,9 @@ export function SectionDetail() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
   const [viewingDoc, setViewingDoc] = useState<DocumentSummary | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [savingTitle, setSavingTitle] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadSection() {
@@ -115,6 +118,21 @@ export function SectionDetail() {
     }
   }
 
+  async function handleSaveTitle() {
+    if (!sectionId || !titleDraft.trim()) return;
+    setSavingTitle(true);
+    setError(null);
+    try {
+      const updated = await api.patch<Section>(`/sections/${sectionId}`, { title: titleDraft.trim() });
+      setSection(updated);
+      setEditingTitle(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to rename section");
+    } finally {
+      setSavingTitle(false);
+    }
+  }
+
   if (error && !section) return <div className="error-banner">{error}</div>;
   if (!section) return <p className="text-muted">Loading...</p>;
 
@@ -139,7 +157,32 @@ export function SectionDetail() {
       </div>
 
       <div className="page-header">
-        <h1>{section.title}</h1>
+        {editingTitle ? (
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+            <input value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} autoFocus />
+            <button className="btn btn-primary" onClick={handleSaveTitle} disabled={savingTitle}>
+              {savingTitle ? "Saving..." : "Save"}
+            </button>
+            <button className="btn" onClick={() => setEditingTitle(false)} disabled={savingTitle}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <h1>
+            {section.title}{" "}
+            {canEdit(user) && (
+              <button
+                className="btn"
+                onClick={() => {
+                  setTitleDraft(section.title);
+                  setEditingTitle(true);
+                }}
+              >
+                Edit
+              </button>
+            )}
+          </h1>
+        )}
         {canEdit(user) && (
           <div>
             <input

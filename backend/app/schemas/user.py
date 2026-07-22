@@ -12,6 +12,14 @@ class UserCreate(BaseModel):
     role: Role = Role.viewer
 
 
+class UserUpdate(BaseModel):
+    full_name: str | None = None
+    email: EmailStr | None = None
+    role: Role | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=8)
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     email: EmailStr

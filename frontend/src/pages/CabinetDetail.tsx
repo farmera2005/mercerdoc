@@ -13,6 +13,7 @@ export function CabinetDetail() {
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showAccess, setShowAccess] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
 
   async function loadCabinet() {
     if (!cabinetId) return;
@@ -56,6 +57,11 @@ export function CabinetDetail() {
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           {isAdmin(user) && (
+            <button className="btn" onClick={() => setShowEdit((v) => !v)}>
+              {showEdit ? "Cancel" : "Edit cabinet"}
+            </button>
+          )}
+          {isAdmin(user) && (
             <button className="btn" onClick={() => setShowAccess((v) => !v)}>
               {showAccess ? "Hide access" : "Manage access"}
             </button>
@@ -70,6 +76,16 @@ export function CabinetDetail() {
 
       {error && <div className="error-banner">{error}</div>}
 
+      {showEdit && (
+        <EditCabinetForm
+          cabinet={cabinet}
+          onCancel={() => setShowEdit(false)}
+          onSaved={(updated) => {
+            setCabinet(updated);
+            setShowEdit(false);
+          }}
+        />
+      )}
       {showAccess && cabinetId && <AccessManagement cabinetId={cabinetId} />}
       {showForm && cabinetId && (
         <NewFileForm cabinetId={cabinetId} onCreated={() => { setShowForm(false); loadFiles(); }} />
@@ -92,6 +108,69 @@ export function CabinetDetail() {
           </div>
         </Link>
       ))}
+    </div>
+  );
+}
+
+function EditCabinetForm({
+  cabinet,
+  onCancel,
+  onSaved,
+}: {
+  cabinet: Cabinet;
+  onCancel: () => void;
+  onSaved: (updated: Cabinet) => void;
+}) {
+  const [name, setName] = useState(cabinet.name);
+  const [description, setDescription] = useState(cabinet.description ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const updated = await api.patch<Cabinet>(`/cabinets/${cabinet.id}`, {
+        name,
+        description: description || null,
+      });
+      onSaved(updated);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save cabinet");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Edit cabinet</h2>
+      {error && <div className="error-banner">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor="cabinet-name">Name</label>
+          <input id="cabinet-name" required value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="form-group">
+          <label htmlFor="cabinet-description">Description</label>
+          <textarea
+            id="cabinet-description"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <span className="field-hint">Storage location can't be changed after a cabinet is created.</span>
+        <div className="doc-actions" style={{ marginTop: "0.75rem" }}>
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? "Saving..." : "Save"}
+          </button>
+          <button type="button" className="btn" onClick={onCancel} disabled={submitting}>
+            Cancel
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -158,22 +237,28 @@ function NewFileForm({ cabinetId, onCreated }: { cabinetId: string; onCreated: (
           <label htmlFor="tags">Tags (comma separated)</label>
           <input id="tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="hr, contracts" />
         </div>
-        {templates.length > 0 && (
-          <div className="form-group">
-            <label htmlFor="template">Start from a template (optional)</label>
-            <select id="template" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">None &mdash; blank file</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            {selectedTemplate && (
-              <span className="field-hint">Adds sections: {selectedTemplate.section_titles.join(", ")}</span>
-            )}
-          </div>
-        )}
+        <div className="form-group">
+          <label htmlFor="template">Start from a template (optional)</label>
+          {templates.length > 0 ? (
+            <>
+              <select id="template" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                <option value="">None &mdash; blank file</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              {selectedTemplate && (
+                <span className="field-hint">Adds sections: {selectedTemplate.section_titles.join(", ")}</span>
+              )}
+            </>
+          ) : (
+            <span className="field-hint">
+              No templates yet &mdash; <Link to="/templates">create one</Link> to pre-fill sections.
+            </span>
+          )}
+        </div>
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? "Creating..." : "Create file"}
         </button>

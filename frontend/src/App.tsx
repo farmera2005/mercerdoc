@@ -98,7 +98,7 @@ export default function App() {
               <Route
                 path="/settings"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute adminOnly>
                     <Settings />
                   </ProtectedRoute>
                 }

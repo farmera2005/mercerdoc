@@ -155,6 +155,7 @@ function UserManagement() {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("viewer");
   const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   async function loadUsers() {
     try {
@@ -254,27 +255,160 @@ function UserManagement() {
         </form>
       )}
 
-      {users.map((u) => (
-        <div className="doc-row" key={u.id}>
-          <div className="doc-meta">
-            <div className="doc-filename">
-              {u.full_name} {u.id === currentUser?.id && <span className="field-hint">(you)</span>}
+      {users.map((u) =>
+        editingId === u.id ? (
+          <EditUserForm
+            key={u.id}
+            user={u}
+            isSelf={u.id === currentUser?.id}
+            onCancel={() => setEditingId(null)}
+            onSaved={async () => {
+              setEditingId(null);
+              await loadUsers();
+            }}
+          />
+        ) : (
+          <div className="doc-row" key={u.id}>
+            <div className="doc-meta">
+              <div className="doc-filename">
+                {u.full_name} {u.id === currentUser?.id && <span className="field-hint">(you)</span>}
+              </div>
+              <div className="text-muted">{u.email}</div>
+              <div>
+                <span className="tag">{u.role}</span>
+                {!u.is_active && <span className="badge badge-failed">deactivated</span>}
+              </div>
             </div>
-            <div className="text-muted">{u.email}</div>
-            <div>
-              <span className="tag">{u.role}</span>
-              {!u.is_active && <span className="badge badge-failed">deactivated</span>}
+            <div className="doc-actions">
+              <button className="btn" onClick={() => setEditingId(u.id)}>
+                Edit
+              </button>
+              {u.is_active && u.id !== currentUser?.id && (
+                <button className="btn btn-danger" onClick={() => handleDeactivate(u.id)}>
+                  Deactivate
+                </button>
+              )}
             </div>
           </div>
-          {u.is_active && u.id !== currentUser?.id && (
-            <div className="doc-actions">
-              <button className="btn btn-danger" onClick={() => handleDeactivate(u.id)}>
-                Deactivate
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
+        ),
+      )}
     </div>
+  );
+}
+
+function EditUserForm({
+  user,
+  isSelf,
+  onCancel,
+  onSaved,
+}: {
+  user: User;
+  isSelf: boolean;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const [fullName, setFullName] = useState(user.full_name);
+  const [email, setEmail] = useState(user.email);
+  const [role, setRole] = useState<Role>(user.role);
+  const [isActive, setIsActive] = useState(user.is_active);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const payload: Record<string, unknown> = {
+        full_name: fullName,
+        email,
+        role,
+        is_active: isActive,
+      };
+      if (password.trim()) payload.password = password.trim();
+      await api.patch(`/users/${user.id}`, payload);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save user");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form className="doc-row" style={{ flexDirection: "column", alignItems: "stretch" }} onSubmit={handleSubmit}>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="form-group">
+        <label htmlFor={`edit-name-${user.id}`}>Full name</label>
+        <input
+          id={`edit-name-${user.id}`}
+          required
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+        />
+      </div>
+      <div className="form-group">
+        <label htmlFor={`edit-email-${user.id}`}>Email</label>
+        <input
+          id={`edit-email-${user.id}`}
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="off"
+        />
+      </div>
+      <div className="form-group">
+        <label htmlFor={`edit-role-${user.id}`}>Role</label>
+        <select
+          id={`edit-role-${user.id}`}
+          value={role}
+          onChange={(e) => setRole(e.target.value as Role)}
+          disabled={isSelf}
+        >
+          {ROLE_OPTIONS.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        {isSelf && <span className="field-hint">You cannot change your own role.</span>}
+      </div>
+      <div className="form-group">
+        <label htmlFor={`edit-active-${user.id}`}>
+          <input
+            id={`edit-active-${user.id}`}
+            type="checkbox"
+            checked={isActive}
+            disabled={isSelf}
+            onChange={(e) => setIsActive(e.target.checked)}
+            style={{ width: "auto", marginRight: "0.5rem" }}
+          />
+          Active
+        </label>
+        {isSelf && <span className="field-hint">You cannot deactivate your own account.</span>}
+      </div>
+      <div className="form-group">
+        <label htmlFor={`edit-password-${user.id}`}>New password (optional)</label>
+        <input
+          id={`edit-password-${user.id}`}
+          type="password"
+          minLength={8}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Leave blank to keep current password"
+          autoComplete="new-password"
+        />
+      </div>
+      <div className="doc-actions">
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? "Saving..." : "Save"}
+        </button>
+        <button type="button" className="btn" onClick={onCancel} disabled={submitting}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
