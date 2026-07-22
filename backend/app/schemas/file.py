@@ -15,6 +15,7 @@ class CabinetFileCreate(BaseModel):
 
 class CabinetFileOut(BaseModel):
     id: uuid.UUID
+    cabinet_id: uuid.UUID
     title: str
     description: str | None
     tags: list[str]

@@ -13,7 +13,7 @@ export function NavBar() {
       </NavLink>
       <nav className="navbar-links">
         <NavLink to="/" end>
-          Files
+          Cabinets
         </NavLink>
         <NavLink to="/search">Search</NavLink>
         {canEdit(user) && <NavLink to="/templates">Templates</NavLink>}

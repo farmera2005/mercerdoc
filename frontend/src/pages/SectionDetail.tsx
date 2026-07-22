@@ -5,7 +5,7 @@ import { api, ApiError, downloadDocument } from "../api/client";
 import { DocumentViewerModal } from "../components/DocumentViewerModal";
 import { ScanStatusBadge } from "../components/ScanStatusBadge";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
-import type { CabinetFileDetail, DocumentDetail, DocumentSummary, Section } from "../types";
+import type { Cabinet, CabinetFileDetail, DocumentDetail, DocumentSummary, Section } from "../types";
 
 const ACTIVE_STATUSES = new Set(["pending", "processing"]);
 
@@ -14,6 +14,7 @@ export function SectionDetail() {
   const { user } = useAuth();
   const [section, setSection] = useState<Section | null>(null);
   const [file, setFile] = useState<CabinetFileDetail | null>(null);
+  const [cabinet, setCabinet] = useState<Cabinet | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -29,6 +30,8 @@ export function SectionDetail() {
       setSection(sec);
       const parentFile = await api.get<CabinetFileDetail>(`/files/${sec.file_id}`);
       setFile(parentFile);
+      const parentCabinet = await api.get<Cabinet>(`/cabinets/${parentFile.cabinet_id}`);
+      setCabinet(parentCabinet);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load section");
     }
@@ -118,7 +121,13 @@ export function SectionDetail() {
   return (
     <div>
       <div className="breadcrumb">
-        <Link to="/">Files</Link>
+        <Link to="/">Cabinets</Link>
+        {cabinet && (
+          <>
+            {" / "}
+            <Link to={`/cabinets/${cabinet.id}`}>{cabinet.name}</Link>
+          </>
+        )}
         {file && (
           <>
             {" / "}

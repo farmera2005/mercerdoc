@@ -8,8 +8,35 @@ export interface User {
   is_active: boolean;
 }
 
+export type StorageType = "local" | "smb";
+
+export interface Cabinet {
+  id: string;
+  name: string;
+  description: string | null;
+  storage_type: StorageType;
+  smb_server: string | null;
+  smb_share: string | null;
+  smb_path: string | null;
+  smb_domain: string | null;
+  smb_username: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CabinetAccessEntry {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  granted_at: string;
+  granted_by: string;
+}
+
 export interface CabinetFile {
   id: string;
+  cabinet_id: string;
   title: string;
   description: string | null;
   tags: string[];

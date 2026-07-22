@@ -5,7 +5,8 @@ import { api } from "./api/client";
 import { NavBar } from "./components/NavBar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
-import { Dashboard } from "./pages/Dashboard";
+import { CabinetDetail } from "./pages/CabinetDetail";
+import { Cabinets } from "./pages/Cabinets";
 import { FileDetail } from "./pages/FileDetail";
 import { FileTemplates } from "./pages/FileTemplates";
 import { Login } from "./pages/Login";
@@ -57,9 +58,17 @@ export default function App() {
                     <Navigate to="/setup" replace />
                   ) : (
                     <ProtectedRoute>
-                      <Dashboard />
+                      <Cabinets />
                     </ProtectedRoute>
                   )
+                }
+              />
+              <Route
+                path="/cabinets/:cabinetId"
+                element={
+                  <ProtectedRoute>
+                    <CabinetDetail />
+                  </ProtectedRoute>
                 }
               />
               <Route

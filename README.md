@@ -1,40 +1,48 @@
 # Mercer Filing Cabinet
 
 A self-hosted, encrypted document filing cabinet for company records: upload documents, have them
-automatically OCR'd and classified by Claude, organize them into multi-section "files," and find anything
-again with semantic search.
+automatically OCR'd and classified by Claude, organize them into multi-section "files" inside access-controlled
+cabinets, and find anything again with semantic search.
 
 ## Feature summary
 
-1. **Encrypted storage** &mdash; every document is encrypted at rest with AES-256-GCM using envelope
+1. **Cabinets** &mdash; the top-level container. Every file lives inside exactly one cabinet, and a cabinet is
+   only visible to admins (always) and to users an admin has explicitly granted access to (**Manage access**
+   on the cabinet page). Each cabinet also picks where its documents physically live: this server's local
+   disk, or a network SMB/CIFS share the app connects to directly with credentials you provide.
+2. **Encrypted storage** &mdash; every document is encrypted at rest with AES-256-GCM using envelope
    encryption (a random per-document key, wrapped by a single master key). See "Security model" below.
    Documents can also be **viewed in-browser** (PDF/image/text rendered in a modal) as well as downloaded.
-2. **AI scanning** &mdash; on upload, a background job OCRs the document (Tesseract, with native text
+3. **AI scanning** &mdash; on upload, a background job OCRs the document (Tesseract, with native text
    extraction for text-based PDFs), then sends the extracted text to Claude for classification, tagging,
    and summarization. Results display as a document-type badge, a plain-English summary paragraph, and
    chips for key entities mentioned &mdash; not a wall of run-on text.
-3. **Files with multiple sections** &mdash; a "File" (e.g. *123 Main St Property*) is a container for one or
+4. **Files with multiple sections** &mdash; a "File" (e.g. *123 Main St Property*) is a container for one or
    more ordered "Sections" (e.g. *Deeds*, *Correspondence*, *Invoices*), each holding any number of uploaded
    documents. **Templates** (Templates in the nav, editor+) let you predefine a set of sections once (e.g.
    "Real Estate Property" &rarr; Deeds/Correspondence/Surveys/Title Insurance) and apply it when creating a
    new file, instead of adding each section by hand every time.
-4. **Robust search** &mdash; semantic search (Voyage AI embeddings + pgvector cosine similarity) lets you
+5. **Robust search** &mdash; semantic search (Voyage AI embeddings + pgvector cosine similarity) lets you
    search by meaning, not just exact keywords, with optional filters by tag, file, section, and date range.
+   Results only ever surface documents from cabinets you have access to.
 
 ## Architecture
 
 - **Backend**: Python 3.11 + FastAPI, SQLAlchemy, Alembic migrations
 - **Database**: PostgreSQL 16 + the `pgvector` extension
 - **Frontend**: React + TypeScript (Vite), served in production via nginx
-- **Auth**: JWT bearer tokens, role-based access control (`admin` / `editor` / `viewer`)
+- **Auth**: JWT bearer tokens, role-based access control (`admin` / `editor` / `viewer`), plus per-cabinet
+  access grants (see "Cabinets and storage locations" below)
 - **AI**: Anthropic Claude API for document classification/summarization; Voyage AI for embeddings
+- **Storage**: local disk, or a network SMB/CIFS share via `smbprotocol` (pure Python, no OS-level mount needed)
 - **Deployment**: Docker Compose (db + backend + frontend), designed to run on a local/on-prem server
 
 ```
 company records
-  └─ CabinetFile ("File")            e.g. "123 Main St Property"
-       └─ Section                    e.g. "Deeds", "Correspondence", "Invoices"
-            └─ Document              the actual uploaded, encrypted file
+  └─ Cabinet                         e.g. "Main Office Records" (local) or "Branch Office" (network share)
+       └─ CabinetFile ("File")       e.g. "123 Main St Property"
+            └─ Section               e.g. "Deeds", "Correspondence", "Invoices"
+                 └─ Document         the actual uploaded, encrypted file
 ```
 
 ## Setup
@@ -62,12 +70,16 @@ of a login screen:
    requires them, documents still upload and store encrypted regardless.
 
 That's it — no `curl`, no shell access, no editing `.env` for the keys. Once submitted you're logged in as
-admin and land on the dashboard. Keys entered this way are encrypted at rest in the database (see "Security
-model" below) and can be viewed/replaced/removed later from **Settings** (admin-only, in the top nav).
+admin and land on the (empty) Cabinets list. Keys entered this way are encrypted at rest in the database (see
+"Security model" below) and can be viewed/replaced/removed later from **Settings** (admin-only, in the top nav).
+
+Create your first **cabinet** from that page (name it, pick local or network storage — see "Cabinets and
+storage locations" below), then create a file inside it to start uploading documents.
 
 As admin, create additional users (with `admin`, `editor`, or `viewer` roles) from **Settings** in the top
 nav &mdash; add a name/email/temporary password/role, or deactivate an existing user (you can't deactivate
-your own account, to avoid locking yourself out).
+your own account, to avoid locking yourself out). A new user can't see any cabinet until you grant them
+access to it from that cabinet's **Manage access** panel.
 
 ### Optional: `./setup.sh` for a fully scripted install
 
@@ -95,11 +107,35 @@ stored document permanently unrecoverable.
 
 ## Roles
 
+Role governs *what* a user can do; it's a separate axis from cabinet access, which governs *which cabinets*
+they can see at all (below). A viewer with access to a cabinet can browse and download within it; a viewer
+with no access to a cabinet can't tell it exists.
+
 | Role   | Can do |
 |--------|--------|
-| viewer | View files, sections, documents; search; download |
-| editor | Everything viewer can, plus create files/sections, upload documents, trigger rescans |
-| admin  | Everything editor can, plus delete files/sections/documents, manage users |
+| viewer | View files, sections, documents (in cabinets they have access to); search; download |
+| editor | Everything viewer can, plus create cabinet files/sections, upload documents, trigger rescans |
+| admin  | Everything editor can, plus create/delete cabinets, grant/revoke cabinet access, delete files/sections/documents, manage users |
+
+## Cabinets and storage locations
+
+A **cabinet** is the top-level container everything else lives inside. Only admins can create, delete, or
+grant/revoke access to a cabinet (**Manage access** on the cabinet page); admins can always see every
+cabinet, and everyone else sees only the ones they've been granted. A cabinet a user can't access behaves
+exactly like one that doesn't exist (the API returns 404, not 403, so its existence isn't leaked).
+
+Each cabinet picks its storage location once, at creation time, and that choice is permanent (there's no
+migrate-to-a-different-backend tool):
+
+- **Local** &mdash; documents are encrypted and written under this server's own storage volume, in a
+  subdirectory unique to that cabinet.
+- **Network (SMB/CIFS share)** &mdash; documents are encrypted and written directly to a Windows-style file
+  share over the network, using the server address, share name, optional subfolder, and credentials you
+  provide. The app connects to the share itself (via `smbprotocol`) — nothing needs to be pre-mounted at the
+  OS/Docker level. The connection is tested (and the target folder created if needed) before the cabinet is
+  saved, so a typo in the server address or a rejected password fails immediately with a clear error instead
+  of silently failing on the first upload. The SMB password is encrypted at rest the same way as the AI API
+  keys and is never returned by the API once set.
 
 ## Security model
 
@@ -126,11 +162,19 @@ stored document permanently unrecoverable.
   setup. If that's a hard requirement, set `AI_SCAN_ENABLED=false` and `SEMANTIC_SEARCH_ENABLED=false` —
   documents are still stored encrypted and organized into files/sections, just without AI tagging or
   semantic search.
+- **SMB/network share credentials** are encrypted at rest the same way as the AI API keys (master-key
+  encryption, never returned by the API once set). Each cabinet's SMB connection uses its own private
+  connection cache in the backend process — verified empirically (not just assumed), the underlying SMB
+  client library otherwise silently reuses a cached session for a server regardless of which
+  username/password is passed on a later call, which would let two cabinets pointing at the same file server
+  cross-contaminate credentials without per-cabinet isolation.
 - **Passwords** are hashed with bcrypt; sessions are JWTs with an 8-hour default expiry
   (`ACCESS_TOKEN_EXPIRE_MINUTES`).
 - **Not yet implemented** (roadmap candidates, not needed for the current scope): per-file/per-section access
-  control lists (today access is role-based org-wide, not per-document), audit logging of who viewed/
-  downloaded what, virus/malware scanning of uploads, at-rest encryption key rotation tooling.
+  control within a cabinet (today access is granted per-cabinet, not per-document, and role still governs
+  what a user with cabinet access can do), audit logging of who viewed/downloaded what, virus/malware
+  scanning of uploads, at-rest encryption key rotation tooling, moving an existing cabinet to a different
+  storage backend.
 
 ## Local development (without Docker)
 
@@ -156,6 +200,12 @@ Backend tests (encryption/storage round-trip, no live DB required):
 cd backend && source .venv/bin/activate && pytest
 ```
 
+The SMB storage backend tests (`app/tests/test_smb_storage_backend.py`) skip automatically unless a real SMB
+server is reachable at `127.0.0.1:445` — they exercise `smbclient` against a real share on purpose (a mocked
+SMB client would only prove the mock is self-consistent). To run them locally: install Samba, add a share and
+a user, start `smbd`, then set `SMB_TEST_SERVER`/`SMB_TEST_SHARE`/`SMB_TEST_USERNAME`/`SMB_TEST_PASSWORD` env
+vars if they differ from the defaults in that file.
+
 ## Known limitations / next steps
 
 - Document processing (OCR + AI scan + embedding) runs as an in-process FastAPI background task. That's fine
@@ -167,3 +217,8 @@ cd backend && source .venv/bin/activate && pytest
   preview.
 - The 50MB per-upload limit (`MAX_UPLOAD_BYTES` in `backend/app/routers/documents.py`) is a sane default;
   raise it if you expect larger scanned files.
+- A network (SMB) cabinet needs the backend container to actually be able to reach that server (same
+  network/VPN, port 445 open). There's no share-browsing UI — you type in the exact server, share, and
+  optional subfolder, and creation fails with a clear error if any of it doesn't check out.
+- No per-document access control within a cabinet yet — anyone with access to a cabinet (granted by an
+  admin) can see everything in it, subject to their role.

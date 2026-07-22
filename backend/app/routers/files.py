@@ -11,20 +11,38 @@ from app.models.file_template import FileTemplate
 from app.models.section import Section
 from app.models.user import User
 from app.schemas.file import CabinetFileCreate, CabinetFileDetail, CabinetFileOut
-from app.services import storage
+from app.services import cabinet_access, storage, storage_backends
+from app.services.storage_backends import StorageError
 
-router = APIRouter(prefix="/api/files", tags=["files"])
+# Nested under a cabinet: listing/creating files always happens in the context
+# of one cabinet the caller has access to.
+router = APIRouter(prefix="/api/cabinets/{cabinet_id}/files", tags=["files"])
+
+# Flat lookup by file id alone, for callers (FileDetail, SectionDetail's
+# breadcrumb, etc.) that don't already know which cabinet a file lives in --
+# mirrors the section_lookup_router pattern in sections.py.
+file_lookup_router = APIRouter(prefix="/api/files", tags=["files"])
 
 
 @router.get("", response_model=list[CabinetFileOut])
-def list_files(db: Session = Depends(get_db), _user: User = Depends(require_viewer)):
-    return db.scalars(select(CabinetFile).order_by(CabinetFile.updated_at.desc())).all()
+def list_files(
+    cabinet_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(require_viewer)
+):
+    cabinet_access.get_cabinet_or_404(db, user, cabinet_id)
+    return db.scalars(
+        select(CabinetFile).where(CabinetFile.cabinet_id == cabinet_id).order_by(CabinetFile.updated_at.desc())
+    ).all()
 
 
 @router.post("", response_model=CabinetFileOut, status_code=status.HTTP_201_CREATED)
 def create_file(
-    payload: CabinetFileCreate, db: Session = Depends(get_db), user: User = Depends(require_editor)
+    cabinet_id: uuid.UUID,
+    payload: CabinetFileCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_editor),
 ):
+    cabinet_access.get_cabinet_or_404(db, user, cabinet_id)
+
     section_titles: list[str] = []
     if payload.template_id:
         template = db.get(FileTemplate, payload.template_id)
@@ -33,6 +51,7 @@ def create_file(
         section_titles = template.section_titles
 
     cabinet_file = CabinetFile(
+        cabinet_id=cabinet_id,
         title=payload.title,
         description=payload.description,
         tags=payload.tags,
@@ -49,25 +68,31 @@ def create_file(
     return cabinet_file
 
 
-@router.get("/{file_id}", response_model=CabinetFileDetail)
-def get_file(file_id: uuid.UUID, db: Session = Depends(get_db), _user: User = Depends(require_viewer)):
+@file_lookup_router.get("/{file_id}", response_model=CabinetFileDetail)
+def get_file(file_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     cabinet_file = db.scalar(
         select(CabinetFile).where(CabinetFile.id == file_id).options(selectinload(CabinetFile.sections))
     )
     if not cabinet_file:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+    cabinet_access.ensure_file_access(db, user, cabinet_file)
     return cabinet_file
 
 
-@router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_file(file_id: uuid.UUID, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+@file_lookup_router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_file(file_id: uuid.UUID, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     cabinet_file = db.scalar(
         select(CabinetFile).where(CabinetFile.id == file_id).options(selectinload(CabinetFile.sections))
     )
     if not cabinet_file:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+    cabinet_access.ensure_file_access(db, admin, cabinet_file)
     for section in cabinet_file.sections:
         for document in section.documents:
-            storage.delete_file(document.storage_path)
+            try:
+                backend = storage_backends.get_backend_for_document(document)
+                storage.delete_file(backend, document.storage_path)
+            except StorageError:
+                pass  # best-effort cleanup; don't block deletion over unreachable storage
     db.delete(cabinet_file)
     db.commit()

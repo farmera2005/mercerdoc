@@ -9,11 +9,14 @@ from app.database import Base
 
 
 class CabinetFile(Base):
-    """A logical 'file' in the cabinet, made up of one or more ordered Sections."""
+    """A logical 'file' belonging to a Cabinet, made up of one or more ordered Sections."""
 
     __tablename__ = "cabinet_files"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    cabinet_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cabinets.id", ondelete="CASCADE"), nullable=False
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
@@ -27,6 +30,7 @@ class CabinetFile(Base):
         onupdate=lambda: datetime.now(timezone.utc),
     )
 
+    cabinet: Mapped["Cabinet"] = relationship("Cabinet", back_populates="files")
     sections: Mapped[list["Section"]] = relationship(
         "Section", back_populates="cabinet_file", cascade="all, delete-orphan", order_by="Section.position"
     )

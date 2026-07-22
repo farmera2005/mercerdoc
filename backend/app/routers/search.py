@@ -9,7 +9,7 @@ from app.models.file import CabinetFile
 from app.models.section import Section
 from app.models.user import User
 from app.schemas.search import SearchRequest, SearchResult
-from app.services import ai_config, embeddings
+from app.services import ai_config, cabinet_access, embeddings
 from app.services.decrypt import decrypt_document_text_fields
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -18,9 +18,13 @@ SNIPPET_LENGTH = 400
 
 
 @router.post("", response_model=list[SearchResult])
-def search(payload: SearchRequest, db: Session = Depends(get_db), _user: User = Depends(require_viewer)):
+def search(payload: SearchRequest, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     if not payload.query.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query must not be empty")
+
+    accessible_ids = cabinet_access.accessible_cabinet_ids(db, user)
+    if accessible_ids is not None and not accessible_ids:
+        return []
 
     voyage_key = ai_config.get_effective_voyage_key(db)
     if not voyage_key:
@@ -44,6 +48,8 @@ def search(payload: SearchRequest, db: Session = Depends(get_db), _user: User = 
         .where(Document.scan_status == ScanStatus.complete, Document.embedding.is_not(None))
     )
 
+    if accessible_ids is not None:
+        stmt = stmt.where(CabinetFile.cabinet_id.in_(accessible_ids))
     if payload.tags:
         stmt = stmt.where(Document.ai_tags.overlap(payload.tags))
     if payload.file_id:

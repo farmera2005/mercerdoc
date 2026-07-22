@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../api/client";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
-import type { CabinetFileDetail } from "../types";
+import type { Cabinet, CabinetFileDetail } from "../types";
 
 export function FileDetail() {
   const { fileId } = useParams<{ fileId: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [file, setFile] = useState<CabinetFileDetail | null>(null);
+  const [cabinet, setCabinet] = useState<Cabinet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
 
@@ -18,6 +19,8 @@ export function FileDetail() {
     try {
       const data = await api.get<CabinetFileDetail>(`/files/${fileId}`);
       setFile(data);
+      const parentCabinet = await api.get<Cabinet>(`/cabinets/${data.cabinet_id}`);
+      setCabinet(parentCabinet);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load file");
     }
@@ -44,7 +47,15 @@ export function FileDetail() {
   return (
     <div>
       <div className="breadcrumb">
-        <Link to="/">Files</Link> / {file.title}
+        <Link to="/">Cabinets</Link>
+        {cabinet && (
+          <>
+            {" / "}
+            <Link to={`/cabinets/${cabinet.id}`}>{cabinet.name}</Link>
+          </>
+        )}
+        {" / "}
+        {file.title}
       </div>
       <div className="page-header">
         <div>

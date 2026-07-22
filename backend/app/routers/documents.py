@@ -11,27 +11,41 @@ from app.models.document import Document
 from app.models.section import Section
 from app.models.user import User
 from app.schemas.document import DocumentDetail, DocumentOut
-from app.services import storage
+from app.services import cabinet_access, storage, storage_backends
 from app.services.ai_scan import process_document_scan
 from app.services.decrypt import decrypt_document_text_fields
+from app.services.storage_backends import StorageError
 
 router = APIRouter(prefix="/api/sections/{section_id}/documents", tags=["documents"])
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
 
-def _get_section_or_404(db: Session, section_id: uuid.UUID) -> Section:
+def _get_section_with_access(db: Session, user: User, section_id: uuid.UUID) -> Section:
     section = db.get(Section, section_id)
     if not section:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Section not found")
+    cabinet_access.ensure_section_access(db, user, section)
     return section
+
+
+def _get_document_with_access(
+    db: Session, user: User, section_id: uuid.UUID, document_id: uuid.UUID
+) -> Document:
+    document = db.scalar(
+        select(Document).where(Document.id == document_id, Document.section_id == section_id)
+    )
+    if not document:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    cabinet_access.ensure_document_access(db, user, document)
+    return document
 
 
 @router.get("", response_model=list[DocumentOut])
 def list_documents(
-    section_id: uuid.UUID, db: Session = Depends(get_db), _user: User = Depends(require_viewer)
+    section_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(require_viewer)
 ):
-    _get_section_or_404(db, section_id)
+    _get_section_with_access(db, user, section_id)
     return db.scalars(
         select(Document).where(Document.section_id == section_id).order_by(Document.uploaded_at)
     ).all()
@@ -45,7 +59,7 @@ async def upload_document(
     db: Session = Depends(get_db),
     user: User = Depends(require_editor),
 ):
-    _get_section_or_404(db, section_id)
+    section = _get_section_with_access(db, user, section_id)
 
     contents = await file.read()
     if len(contents) > MAX_UPLOAD_BYTES:
@@ -56,7 +70,11 @@ async def upload_document(
     if not contents:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty")
 
-    encrypted = storage.save_encrypted_file(contents)
+    try:
+        backend = storage_backends.get_backend_for_cabinet_file(section.cabinet_file)
+        encrypted = storage.save_encrypted_file(backend, contents)
+    except StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
     document = Document(
         section_id=section_id,
@@ -83,13 +101,9 @@ def get_document(
     section_id: uuid.UUID,
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
-    document = db.scalar(
-        select(Document).where(Document.id == document_id, Document.section_id == section_id)
-    )
-    if not document:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    document = _get_document_with_access(db, user, section_id, document_id)
 
     extracted_text, ai_summary = decrypt_document_text_fields(document)
     detail = DocumentDetail.model_validate(document)
@@ -106,16 +120,16 @@ def download_document(
     section_id: uuid.UUID,
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
-    document = db.scalar(
-        select(Document).where(Document.id == document_id, Document.section_id == section_id)
-    )
-    if not document:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    document = _get_document_with_access(db, user, section_id, document_id)
 
-    data_key = storage.unwrap_document_data_key(document.encrypted_data_key, document.data_key_nonce)
-    plaintext = storage.load_decrypted_file(document.storage_path, document.file_nonce, data_key)
+    try:
+        backend = storage_backends.get_backend_for_document(document)
+        data_key = storage.unwrap_document_data_key(document.encrypted_data_key, document.data_key_nonce)
+        plaintext = storage.load_decrypted_file(backend, document.storage_path, document.file_nonce, data_key)
+    except StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
     return Response(
         content=plaintext,
@@ -130,13 +144,9 @@ def rescan_document(
     document_id: uuid.UUID,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_editor),
+    user: User = Depends(require_editor),
 ):
-    document = db.scalar(
-        select(Document).where(Document.id == document_id, Document.section_id == section_id)
-    )
-    if not document:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    document = _get_document_with_access(db, user, section_id, document_id)
     document.scan_status = "pending"
     document.scan_error = None
     db.commit()
@@ -150,13 +160,13 @@ def delete_document(
     section_id: uuid.UUID,
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ):
-    document = db.scalar(
-        select(Document).where(Document.id == document_id, Document.section_id == section_id)
-    )
-    if not document:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    storage.delete_file(document.storage_path)
+    document = _get_document_with_access(db, admin, section_id, document_id)
+    try:
+        backend = storage_backends.get_backend_for_document(document)
+        storage.delete_file(backend, document.storage_path)
+    except StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     db.delete(document)
     db.commit()

@@ -16,7 +16,7 @@ from app.config import get_settings
 from app.core.encryption import encrypt_text
 from app.database import SessionLocal
 from app.models.document import Document, ScanStatus
-from app.services import ai_config, embeddings, storage
+from app.services import ai_config, embeddings, storage, storage_backends
 from app.services.claude_scan import classify_document
 from app.services.ocr import extract_text
 
@@ -36,8 +36,9 @@ def process_document_scan(document_id: uuid.UUID) -> None:
         db.commit()
 
         try:
+            backend = storage_backends.get_backend_for_document(document)
             data_key = storage.unwrap_document_data_key(document.encrypted_data_key, document.data_key_nonce)
-            plaintext = storage.load_decrypted_file(document.storage_path, document.file_nonce, data_key)
+            plaintext = storage.load_decrypted_file(backend, document.storage_path, document.file_nonce, data_key)
 
             extracted_text = extract_text(plaintext, document.mime_type)
 
