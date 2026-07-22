@@ -35,24 +35,50 @@ company records
 
 ## Setup
 
-### 1. Configure environment
+### Quick start
+
+```bash
+./setup.sh
+```
+
+This one command does everything needed to go from a fresh clone to a running app:
+1. Creates `.env` from `.env.example` if it doesn't exist yet.
+2. Generates a random `POSTGRES_PASSWORD` if one isn't already set.
+3. Prompts for your Anthropic and Voyage API keys (optional — press enter to skip either one and add it
+   later; the corresponding feature just stays disabled until you do).
+4. Runs `docker compose up -d --build` and waits until the app responds.
+5. Walks you through creating the first admin account (prompts for name/email/password interactively; in a
+   non-interactive/CI shell it reads `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_FULL_NAME` env vars, or generates
+   and prints a random password if none are set).
+
+It's safe to re-run any time — every step is idempotent (existing `.env` values are left alone, and it
+detects an existing admin account and skips creating another one).
+
+The document encryption key (`MASTER_KEY_B64`) and JWT signing secret are **not** something you need to
+generate yourself: the backend creates them automatically the first time it starts and persists them inside
+the `document_storage` Docker volume, so they survive container restarts/rebuilds. `setup.sh` prints the
+command to view/back up the encryption key at the end — **do that**, since losing it makes every stored
+document permanently unrecoverable.
+
+### Manual setup
+
+If you'd rather do it by hand instead of running `setup.sh`:
 
 ```bash
 cp .env.example .env
 ```
 
 Fill in `.env`:
-- `MASTER_KEY_B64` &mdash; generate with `python3 -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"`.
-  **Back this up separately from your database backups.** If it's lost, every stored document is
-  permanently unrecoverable — that's the point of encryption at rest, but it means the key is precious.
-- `JWT_SECRET` &mdash; generate with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
-- `ANTHROPIC_API_KEY` &mdash; from [console.anthropic.com](https://console.anthropic.com/) (required for AI
-  scanning; the app still runs without it, documents just won't be classified/tagged).
-- `VOYAGE_API_KEY` &mdash; from [dash.voyageai.com](https://dash.voyageai.com/) (required for semantic
-  search; without it, search is unavailable but everything else still works).
 - `POSTGRES_PASSWORD` &mdash; any strong password.
+- `ANTHROPIC_API_KEY` &mdash; from [console.anthropic.com](https://console.anthropic.com/) (optional; without
+  it, documents still upload and store, they just won't be classified/tagged).
+- `VOYAGE_API_KEY` &mdash; from [dash.voyageai.com](https://dash.voyageai.com/) (optional; without it,
+  semantic search is unavailable but everything else still works).
+- `MASTER_KEY_B64` / `JWT_SECRET` &mdash; leave blank to have the backend auto-generate and persist them on
+  first start (recommended), or set them explicitly if you need reproducible values (e.g. restoring a
+  previous deployment's encryption key).
 
-### 2. Run it
+Then:
 
 ```bash
 docker compose up --build
@@ -61,13 +87,11 @@ docker compose up --build
 This starts Postgres (with pgvector), runs migrations automatically, and serves the app at
 **http://localhost:8080**.
 
-### 3. Create the first admin account
-
 There's no public sign-up. The very first account must be created directly against the API (it becomes an
 admin automatically; this endpoint refuses to run again once any user exists):
 
 ```bash
-curl -X POST http://localhost:8000/api/auth/bootstrap-admin \
+curl -X POST http://localhost:8080/api/auth/bootstrap-admin \
   -H "Content-Type: application/json" \
   -d '{"email": "you@example.com", "password": "a-strong-password", "full_name": "Your Name"}'
 ```
@@ -88,9 +112,11 @@ interactive API docs at http://localhost:8000/docs.
 
 - **At rest**: file contents are encrypted with AES-256-GCM using a random key generated per document. That
   data key is itself encrypted ("wrapped") with a single master key before being stored in the database
-  (envelope encryption). A database leak alone doesn't expose file contents; a leak of the encrypted blobs on
-  disk alone doesn't either — both the DB *and* the master key (which lives only in your `.env`/deployment
-  secrets, never in the DB or on disk with the files) are needed.
+  (envelope encryption). The master key lives in `.env` (if you set it explicitly) or in a small file inside
+  the `document_storage` volume (if auto-generated on first start) — either way, never in the database. A
+  database leak alone doesn't expose file contents (the wrapped per-document keys are useless without the
+  master key); a leak of the encrypted blobs/master-key file on disk alone doesn't either (unwrapping a
+  specific document's key still requires that document's row in the database) — both are needed together.
 - **Extracted text and AI summaries** are encrypted at rest the same way, using each document's own data key.
 - **Trade-off, by design**: the semantic-search embedding vector for each document is stored as plaintext
   numbers in Postgres (via pgvector) — vector similarity search requires readable vectors, so this can't be
