@@ -76,7 +76,9 @@ def search(payload: SearchRequest, db: Session = Depends(get_db), _user: User = 
                 scan_status=document.scan_status,
                 similarity=_cosine_similarity(document, query_embedding),
                 snippet=snippet or None,
-                summary=ai_summary,
+                summary=ai_summary.summary if ai_summary else None,
+                document_type=ai_summary.document_type if ai_summary else None,
+                key_entities=ai_summary.key_entities if ai_summary else [],
             )
         )
     return results

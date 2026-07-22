@@ -94,7 +94,10 @@ def get_document(
     extracted_text, ai_summary = decrypt_document_text_fields(document)
     detail = DocumentDetail.model_validate(document)
     detail.extracted_text = extracted_text
-    detail.ai_summary = ai_summary
+    if ai_summary:
+        detail.ai_summary = ai_summary.summary
+        detail.document_type = ai_summary.document_type
+        detail.key_entities = ai_summary.key_entities
     return detail
 
 

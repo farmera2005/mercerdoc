@@ -63,17 +63,29 @@ export function downloadUrl(sectionId: string, documentId: string): string {
   return `/api/sections/${sectionId}/documents/${documentId}/download`;
 }
 
-export async function downloadDocument(sectionId: string, documentId: string, filename: string) {
+async function fetchDocumentBlob(sectionId: string, documentId: string): Promise<Blob> {
   const token = getToken();
   const res = await fetch(downloadUrl(sectionId, documentId), {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
-  if (!res.ok) throw new ApiError(res.status, "Download failed");
-  const blob = await res.blob();
+  if (!res.ok) throw new ApiError(res.status, "Failed to load document");
+  return res.blob();
+}
+
+export async function downloadDocument(sectionId: string, documentId: string, filename: string) {
+  const blob = await fetchDocumentBlob(sectionId, documentId);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export async function fetchDocumentBlobUrl(
+  sectionId: string,
+  documentId: string,
+): Promise<{ url: string; mimeType: string }> {
+  const blob = await fetchDocumentBlob(sectionId, documentId);
+  return { url: URL.createObjectURL(blob), mimeType: blob.type || "application/octet-stream" };
 }

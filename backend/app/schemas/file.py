@@ -10,6 +10,7 @@ class CabinetFileCreate(BaseModel):
     title: str
     description: str | None = None
     tags: list[str] = []
+    template_id: uuid.UUID | None = None
 
 
 class CabinetFileOut(BaseModel):

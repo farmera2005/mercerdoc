@@ -7,6 +7,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
 import { Dashboard } from "./pages/Dashboard";
 import { FileDetail } from "./pages/FileDetail";
+import { FileTemplates } from "./pages/FileTemplates";
 import { Login } from "./pages/Login";
 import { SearchPage } from "./pages/SearchPage";
 import { SectionDetail } from "./pages/SectionDetail";
@@ -90,6 +91,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <Settings />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/templates"
+                element={
+                  <ProtectedRoute>
+                    <FileTemplates />
                   </ProtectedRoute>
                 }
               />

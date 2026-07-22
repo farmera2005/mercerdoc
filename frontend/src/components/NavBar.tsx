@@ -1,6 +1,6 @@
 import { NavLink } from "react-router-dom";
 
-import { isAdmin, useAuth } from "../context/AuthContext";
+import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
 
 export function NavBar() {
   const { user, logout } = useAuth();
@@ -16,6 +16,7 @@ export function NavBar() {
           Files
         </NavLink>
         <NavLink to="/search">Search</NavLink>
+        {canEdit(user) && <NavLink to="/templates">Templates</NavLink>}
         {isAdmin(user) && <NavLink to="/settings">Settings</NavLink>}
       </nav>
       <div className="navbar-user">

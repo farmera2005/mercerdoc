@@ -25,3 +25,5 @@ class DocumentOut(BaseModel):
 class DocumentDetail(DocumentOut):
     extracted_text: str | None = None
     ai_summary: str | None = None
+    document_type: str | None = None
+    key_entities: list[str] = []

@@ -8,6 +8,7 @@
      mark the document as scan complete (or failed, with a reason).
 """
 
+import json
 import logging
 import uuid
 
@@ -45,19 +46,32 @@ def process_document_scan(document_id: uuid.UUID) -> None:
                 document.encrypted_extracted_text = ciphertext
                 document.extracted_text_nonce = nonce
 
-            summary_text = ""
+            summary_text_for_embedding = ""
             anthropic_key = ai_config.get_effective_anthropic_key(db) if settings.ai_scan_enabled else None
             if anthropic_key:
                 result = classify_document(extracted_text, document.original_filename, anthropic_key)
                 document.ai_tags = result.tags
-                summary_text = result.as_summary_text()
-                ciphertext, nonce = encrypt_text(data_key, summary_text)
+                summary_text_for_embedding = result.as_summary_text()
+
+                # Stored structured (not the flattened text above) so the UI can render a
+                # type badge, a plain summary paragraph, and entity chips separately
+                # instead of one run-on string.
+                summary_payload = json.dumps(
+                    {
+                        "document_type": result.document_type,
+                        "summary": result.summary,
+                        "key_entities": result.key_entities,
+                    }
+                )
+                ciphertext, nonce = encrypt_text(data_key, summary_payload)
                 document.encrypted_ai_summary = ciphertext
                 document.ai_summary_nonce = nonce
 
             voyage_key = ai_config.get_effective_voyage_key(db) if settings.semantic_search_enabled else None
             if voyage_key:
-                embedding_input = (summary_text + "\n\n" + extracted_text).strip() or document.original_filename
+                embedding_input = (
+                    summary_text_for_embedding + "\n\n" + extracted_text
+                ).strip() or document.original_filename
                 document.embedding = embeddings.embed_document_text(embedding_input, voyage_key)
 
             document.scan_status = ScanStatus.complete

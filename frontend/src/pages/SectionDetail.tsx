@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api, ApiError, downloadDocument } from "../api/client";
+import { DocumentViewerModal } from "../components/DocumentViewerModal";
 import { ScanStatusBadge } from "../components/ScanStatusBadge";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
 import type { CabinetFileDetail, DocumentDetail, DocumentSummary, Section } from "../types";
@@ -18,6 +19,7 @@ export function SectionDetail() {
   const [uploading, setUploading] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
+  const [viewingDoc, setViewingDoc] = useState<DocumentSummary | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadSection() {
@@ -171,6 +173,9 @@ export function SectionDetail() {
                 </div>
               </div>
               <div className="doc-actions">
+                <button className="btn" onClick={() => setViewingDoc(doc)}>
+                  View
+                </button>
                 <button className="btn" onClick={() => downloadDocument(sectionId!, doc.id, doc.original_filename)}>
                   Download
                 </button>
@@ -192,9 +197,20 @@ export function SectionDetail() {
                   <div className="error-banner">Scan error: {doc.scan_error}</div>
                 )}
                 {!detail && doc.scan_status === "complete" && <p className="text-muted">Loading details...</p>}
-                {detail && detail.ai_summary && (
-                  <div className="search-result-snippet">
-                    <strong>AI summary:</strong> {detail.ai_summary}
+                {detail && (detail.ai_summary || detail.document_type || detail.key_entities.length > 0) && (
+                  <div className="ai-summary-block">
+                    {detail.document_type && <span className="doc-type-badge">{detail.document_type}</span>}
+                    {detail.ai_summary && <p className="ai-summary-text">{detail.ai_summary}</p>}
+                    {detail.key_entities.length > 0 && (
+                      <div className="key-entities-row">
+                        <span className="field-hint">Mentions:</span>{" "}
+                        {detail.key_entities.map((entity) => (
+                          <span key={entity} className="tag">
+                            {entity}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
                 {detail && detail.extracted_text && (
@@ -210,6 +226,15 @@ export function SectionDetail() {
           </div>
         ))}
       </div>
+
+      {viewingDoc && sectionId && (
+        <DocumentViewerModal
+          sectionId={sectionId}
+          documentId={viewingDoc.id}
+          filename={viewingDoc.original_filename}
+          onClose={() => setViewingDoc(null)}
+        />
+      )}
     </div>
   );
 }

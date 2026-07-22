@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { api, ApiError } from "../api/client";
 import { canEdit, useAuth } from "../context/AuthContext";
-import type { CabinetFile } from "../types";
+import type { CabinetFile, FileTemplate } from "../types";
 
 export function Dashboard() {
   const { user } = useAuth();
@@ -68,8 +68,19 @@ function NewFileForm({ onCreated }: { onCreated: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
+  const [templates, setTemplates] = useState<FileTemplate[]>([]);
+  const [templateId, setTemplateId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<FileTemplate[]>("/file-templates")
+      .then(setTemplates)
+      .catch(() => setTemplates([]));
+  }, []);
+
+  const selectedTemplate = templates.find((t) => t.id === templateId);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -83,6 +94,7 @@ function NewFileForm({ onCreated }: { onCreated: () => void }) {
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean),
+        template_id: templateId || undefined,
       });
       onCreated();
     } catch (err) {
@@ -114,6 +126,22 @@ function NewFileForm({ onCreated }: { onCreated: () => void }) {
           <label htmlFor="tags">Tags (comma separated)</label>
           <input id="tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="hr, contracts" />
         </div>
+        {templates.length > 0 && (
+          <div className="form-group">
+            <label htmlFor="template">Start from a template (optional)</label>
+            <select id="template" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+              <option value="">None &mdash; blank file</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            {selectedTemplate && (
+              <span className="field-hint">Adds sections: {selectedTemplate.section_titles.join(", ")}</span>
+            )}
+          </div>
+        )}
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? "Creating..." : "Create file"}
         </button>

@@ -8,12 +8,16 @@ again with semantic search.
 
 1. **Encrypted storage** &mdash; every document is encrypted at rest with AES-256-GCM using envelope
    encryption (a random per-document key, wrapped by a single master key). See "Security model" below.
+   Documents can also be **viewed in-browser** (PDF/image/text rendered in a modal) as well as downloaded.
 2. **AI scanning** &mdash; on upload, a background job OCRs the document (Tesseract, with native text
    extraction for text-based PDFs), then sends the extracted text to Claude for classification, tagging,
-   and summarization.
+   and summarization. Results display as a document-type badge, a plain-English summary paragraph, and
+   chips for key entities mentioned &mdash; not a wall of run-on text.
 3. **Files with multiple sections** &mdash; a "File" (e.g. *123 Main St Property*) is a container for one or
    more ordered "Sections" (e.g. *Deeds*, *Correspondence*, *Invoices*), each holding any number of uploaded
-   documents.
+   documents. **Templates** (Templates in the nav, editor+) let you predefine a set of sections once (e.g.
+   "Real Estate Property" &rarr; Deeds/Correspondence/Surveys/Title Insurance) and apply it when creating a
+   new file, instead of adding each section by hand every time.
 4. **Robust search** &mdash; semantic search (Voyage AI embeddings + pgvector cosine similarity) lets you
    search by meaning, not just exact keywords, with optional filters by tag, file, section, and date range.
 
@@ -61,8 +65,9 @@ That's it — no `curl`, no shell access, no editing `.env` for the keys. Once s
 admin and land on the dashboard. Keys entered this way are encrypted at rest in the database (see "Security
 model" below) and can be viewed/replaced/removed later from **Settings** (admin-only, in the top nav).
 
-As admin, create additional users (with `admin`, `editor`, or `viewer` roles) from `POST /api/users` — there's
-no UI for user management yet, so use `curl` or the interactive API docs at http://localhost:8000/docs.
+As admin, create additional users (with `admin`, `editor`, or `viewer` roles) from **Settings** in the top
+nav &mdash; add a name/email/temporary password/role, or deactivate an existing user (you can't deactivate
+your own account, to avoid locking yourself out).
 
 ### Optional: `./setup.sh` for a fully scripted install
 
@@ -157,6 +162,8 @@ cd backend && source .venv/bin/activate && pytest
   for a small team's upload volume; if throughput becomes a bottleneck, swap it for a real task queue
   (Celery/RQ + Redis) without changing the API contract.
 - No per-document access control yet — access is role-based across the whole cabinet.
-- No user-management UI yet (`POST /api/users` works, but only via API/`curl`/the `/docs` page).
+- The in-browser document viewer previews PDFs, images, and text files (the types the OCR pipeline already
+  handles); anything else (e.g. Word/Excel files) falls back to "download instead" rather than an inline
+  preview.
 - The 50MB per-upload limit (`MAX_UPLOAD_BYTES` in `backend/app/routers/documents.py`) is a sane default;
   raise it if you expect larger scanned files.

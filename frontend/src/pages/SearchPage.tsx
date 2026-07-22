@@ -84,10 +84,21 @@ export function SearchPage() {
               </span>
             ))}
           </div>
-          {result.summary && (
-            <p className="search-result-snippet">
-              <strong>Summary:</strong> {result.summary}
-            </p>
+          {(result.summary || result.document_type || result.key_entities.length > 0) && (
+            <div className="ai-summary-block">
+              {result.document_type && <span className="doc-type-badge">{result.document_type}</span>}
+              {result.summary && <p className="ai-summary-text">{result.summary}</p>}
+              {result.key_entities.length > 0 && (
+                <div className="key-entities-row">
+                  <span className="field-hint">Mentions:</span>{" "}
+                  {result.key_entities.map((entity) => (
+                    <span key={entity} className="tag">
+                      {entity}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
           {result.snippet && (
             <p className="search-result-snippet">
