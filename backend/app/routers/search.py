@@ -9,7 +9,7 @@ from app.models.file import CabinetFile
 from app.models.section import Section
 from app.models.user import User
 from app.schemas.search import SearchRequest, SearchResult
-from app.services import embeddings
+from app.services import ai_config, embeddings
 from app.services.decrypt import decrypt_document_text_fields
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -22,10 +22,19 @@ def search(payload: SearchRequest, db: Session = Depends(get_db), _user: User = 
     if not payload.query.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query must not be empty")
 
+    voyage_key = ai_config.get_effective_voyage_key(db)
+    if not voyage_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Semantic search isn't configured yet. An admin can add a Voyage AI key from Settings.",
+        )
+
     try:
-        query_embedding = embeddings.embed_query(payload.query)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        query_embedding = embeddings.embed_query(payload.query, voyage_key)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Voyage AI request failed: {exc}"
+        ) from exc
 
     stmt = (
         select(Document)

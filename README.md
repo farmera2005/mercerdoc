@@ -35,70 +35,58 @@ company records
 
 ## Setup
 
-### Quick start
-
-```bash
-./setup.sh
-```
-
-This one command does everything needed to go from a fresh clone to a running app:
-1. Creates `.env` from `.env.example` if it doesn't exist yet.
-2. Generates a random `POSTGRES_PASSWORD` if one isn't already set.
-3. Prompts for your Anthropic and Voyage API keys (optional — press enter to skip either one and add it
-   later; the corresponding feature just stays disabled until you do).
-4. Runs `docker compose up -d --build` and waits until the app responds.
-5. Walks you through creating the first admin account (prompts for name/email/password interactively; in a
-   non-interactive/CI shell it reads `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_FULL_NAME` env vars, or generates
-   and prints a random password if none are set).
-
-It's safe to re-run any time — every step is idempotent (existing `.env` values are left alone, and it
-detects an existing admin account and skips creating another one).
-
-The document encryption key (`MASTER_KEY_B64`) and JWT signing secret are **not** something you need to
-generate yourself: the backend creates them automatically the first time it starts and persists them inside
-the `document_storage` Docker volume, so they survive container restarts/rebuilds. `setup.sh` prints the
-command to view/back up the encryption key at the end — **do that**, since losing it makes every stored
-document permanently unrecoverable.
-
-### Manual setup
-
-If you'd rather do it by hand instead of running `setup.sh`:
-
-```bash
-cp .env.example .env
-```
-
-Fill in `.env`:
-- `POSTGRES_PASSWORD` &mdash; any strong password.
-- `ANTHROPIC_API_KEY` &mdash; from [console.anthropic.com](https://console.anthropic.com/) (optional; without
-  it, documents still upload and store, they just won't be classified/tagged).
-- `VOYAGE_API_KEY` &mdash; from [dash.voyageai.com](https://dash.voyageai.com/) (optional; without it,
-  semantic search is unavailable but everything else still works).
-- `MASTER_KEY_B64` / `JWT_SECRET` &mdash; leave blank to have the backend auto-generate and persist them on
-  first start (recommended), or set them explicitly if you need reproducible values (e.g. restoring a
-  previous deployment's encryption key).
-
-Then:
+### 1. Bring up the stack
 
 ```bash
 docker compose up --build
 ```
 
+Only `POSTGRES_PASSWORD` needs a real value before this step — copy `.env.example` to `.env` and set it
+(anything else can be left blank; see "What setup.sh automates" below for what happens if you skip that).
 This starts Postgres (with pgvector), runs migrations automatically, and serves the app at
 **http://localhost:8080**.
 
-There's no public sign-up. The very first account must be created directly against the API (it becomes an
-admin automatically; this endpoint refuses to run again once any user exists):
+### 2. Finish setup in your browser
+
+Open **http://localhost:8080**. Since no account exists yet, you'll land on a first-run setup wizard instead
+of a login screen:
+
+1. **Admin account** &mdash; name, email, password. This becomes the first (and initially only) user, with
+   full admin rights.
+2. **AI features** &mdash; optionally paste an Anthropic API key (for document scanning) and/or a Voyage AI
+   key (for semantic search), right in the browser. Skip either one and add it later &mdash; nothing else
+   requires them, documents still upload and store encrypted regardless.
+
+That's it — no `curl`, no shell access, no editing `.env` for the keys. Once submitted you're logged in as
+admin and land on the dashboard. Keys entered this way are encrypted at rest in the database (see "Security
+model" below) and can be viewed/replaced/removed later from **Settings** (admin-only, in the top nav).
+
+As admin, create additional users (with `admin`, `editor`, or `viewer` roles) from `POST /api/users` — there's
+no UI for user management yet, so use `curl` or the interactive API docs at http://localhost:8000/docs.
+
+### Optional: `./setup.sh` for a fully scripted install
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/bootstrap-admin \
-  -H "Content-Type: application/json" \
-  -d '{"email": "you@example.com", "password": "a-strong-password", "full_name": "Your Name"}'
+./setup.sh
 ```
 
-Then log in at http://localhost:8080. As admin, create additional users (with `admin`, `editor`, or
-`viewer` roles) from `POST /api/users` — there's no UI for user management yet, so use `curl` or the
-interactive API docs at http://localhost:8000/docs.
+Does the same thing end-to-end from the command line instead of the browser wizard &mdash; useful for
+scripted/non-interactive installs (e.g. `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_FULL_NAME` env vars instead of
+prompts). It creates `.env`, generates a random `POSTGRES_PASSWORD`, optionally prompts for the AI keys, runs
+`docker compose up -d --build`, waits for the app to respond, and calls the same bootstrap-admin endpoint the
+wizard uses. Safe to re-run: every step is idempotent, and it detects an existing admin account and skips
+creating another one (if you've already gone through the browser wizard, running this afterward is a no-op
+past the `docker compose` step).
+
+If you use `setup.sh` non-interactively and never provide `ANTHROPIC_API_KEY`/`VOYAGE_API_KEY`, the browser
+wizard has already been "used up" by the admin account it created — add or change keys afterward from
+**Settings**, not by re-running the wizard.
+
+The document encryption key (`MASTER_KEY_B64`) and JWT signing secret are **not** something you need to
+generate yourself either way: the backend creates them automatically the first time it starts and persists
+them inside the `document_storage` Docker volume, so they survive container restarts/rebuilds. `setup.sh`
+prints the command to view/back up the encryption key at the end — **do that**, since losing it makes every
+stored document permanently unrecoverable.
 
 ## Roles
 
@@ -118,6 +106,10 @@ interactive API docs at http://localhost:8000/docs.
   master key); a leak of the encrypted blobs/master-key file on disk alone doesn't either (unwrapping a
   specific document's key still requires that document's row in the database) — both are needed together.
 - **Extracted text and AI summaries** are encrypted at rest the same way, using each document's own data key.
+- **Anthropic/Voyage API keys** entered through the setup wizard or Settings are encrypted directly with the
+  master key before being stored (see `app/services/ai_config.py`) and are never returned by the API once
+  set &mdash; only whether a key is configured, not its value. Keys set via `.env`/environment variables
+  instead still work exactly as before; a database-stored key just takes precedence if both are present.
 - **Trade-off, by design**: the semantic-search embedding vector for each document is stored as plaintext
   numbers in Postgres (via pgvector) — vector similarity search requires readable vectors, so this can't be
   encrypted the same way. An embedding is a lossy numeric projection, not a reversible copy of the original

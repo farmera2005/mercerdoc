@@ -63,3 +63,14 @@ export interface SearchResult {
   snippet: string | null;
   summary: string | null;
 }
+
+export interface SetupStatus {
+  needs_setup: boolean;
+  ai_scan_configured: boolean;
+  semantic_search_configured: boolean;
+}
+
+export interface AiConfigStatus {
+  anthropic_configured: boolean;
+  voyage_configured: boolean;
+}

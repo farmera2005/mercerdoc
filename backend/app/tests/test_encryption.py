@@ -52,3 +52,19 @@ def test_tampered_ciphertext_fails_authentication():
     tampered = bytes([ciphertext[0] ^ 0xFF]) + ciphertext[1:]
     with pytest.raises(Exception):
         encryption.decrypt_bytes(data_key, tampered, nonce)
+
+
+def test_encrypt_decrypt_with_master_key_roundtrip():
+    api_key = "sk-ant-fake-key-for-testing-only"
+    ciphertext, nonce = encryption.encrypt_with_master_key(api_key)
+    assert ciphertext != api_key.encode("utf-8")
+    assert encryption.decrypt_with_master_key(ciphertext, nonce) == api_key
+
+
+def test_master_key_encryption_is_not_reusable_as_data_key_decrypt():
+    """Sanity check that the two encryption paths use independent keys under
+    the hood in a way that still round-trips correctly on their own terms."""
+    api_key = "voyage-fake-key"
+    ciphertext, nonce = encryption.encrypt_with_master_key(api_key)
+    with pytest.raises(Exception):
+        encryption.decrypt_text(encryption.generate_data_key(), ciphertext, nonce)

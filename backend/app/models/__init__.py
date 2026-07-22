@@ -1,3 +1,4 @@
+from app.models.app_settings import AppSettings
 from app.models.document import Document, ScanStatus
 from app.models.file import CabinetFile
 from app.models.section import Section
@@ -10,4 +11,5 @@ __all__ = [
     "Section",
     "Document",
     "ScanStatus",
+    "AppSettings",
 ]

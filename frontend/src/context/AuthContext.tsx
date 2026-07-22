@@ -7,6 +7,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  applySession: (token: string, user: User) => void;
   logout: () => void;
 }
 
@@ -34,18 +35,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadCurrentUser();
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const result = await api.post<{ access_token: string; user: User }>("/auth/login", { email, password });
-    setToken(result.access_token);
-    setUser(result.user);
+  const applySession = useCallback((token: string, sessionUser: User) => {
+    setToken(token);
+    setUser(sessionUser);
   }, []);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const result = await api.post<{ access_token: string; user: User }>("/auth/login", { email, password });
+      applySession(result.access_token, result.user);
+    },
+    [applySession],
+  );
 
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const value = useMemo(
+    () => ({ user, loading, login, applySession, logout }),
+    [user, loading, login, applySession, logout],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

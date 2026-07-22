@@ -15,7 +15,7 @@ from app.config import get_settings
 from app.core.encryption import encrypt_text
 from app.database import SessionLocal
 from app.models.document import Document, ScanStatus
-from app.services import embeddings, storage
+from app.services import ai_config, embeddings, storage
 from app.services.claude_scan import classify_document
 from app.services.ocr import extract_text
 
@@ -46,17 +46,19 @@ def process_document_scan(document_id: uuid.UUID) -> None:
                 document.extracted_text_nonce = nonce
 
             summary_text = ""
-            if settings.ai_scan_enabled and settings.anthropic_api_key:
-                result = classify_document(extracted_text, document.original_filename)
+            anthropic_key = ai_config.get_effective_anthropic_key(db) if settings.ai_scan_enabled else None
+            if anthropic_key:
+                result = classify_document(extracted_text, document.original_filename, anthropic_key)
                 document.ai_tags = result.tags
                 summary_text = result.as_summary_text()
                 ciphertext, nonce = encrypt_text(data_key, summary_text)
                 document.encrypted_ai_summary = ciphertext
                 document.ai_summary_nonce = nonce
 
-            if settings.semantic_search_enabled and settings.voyage_api_key:
+            voyage_key = ai_config.get_effective_voyage_key(db) if settings.semantic_search_enabled else None
+            if voyage_key:
                 embedding_input = (summary_text + "\n\n" + extracted_text).strip() or document.original_filename
-                document.embedding = embeddings.embed_document_text(embedding_input)
+                document.embedding = embeddings.embed_document_text(embedding_input, voyage_key)
 
             document.scan_status = ScanStatus.complete
         except Exception as exc:  # noqa: BLE001 - report any pipeline failure on the document

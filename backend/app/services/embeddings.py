@@ -12,21 +12,15 @@ from app.config import get_settings
 MAX_INPUT_CHARS = 20_000
 
 
-def embed_document_text(text: str) -> list[float]:
+def embed_document_text(text: str, api_key: str) -> list[float]:
     settings = get_settings()
-    if not settings.voyage_api_key:
-        raise RuntimeError("VOYAGE_API_KEY is not configured; semantic search is unavailable.")
-
-    client = voyageai.Client(api_key=settings.voyage_api_key)
+    client = voyageai.Client(api_key=api_key)
     result = client.embed([text[:MAX_INPUT_CHARS]], model=settings.voyage_model, input_type="document")
     return result.embeddings[0]
 
 
-def embed_query(query: str) -> list[float]:
+def embed_query(query: str, api_key: str) -> list[float]:
     settings = get_settings()
-    if not settings.voyage_api_key:
-        raise RuntimeError("VOYAGE_API_KEY is not configured; semantic search is unavailable.")
-
-    client = voyageai.Client(api_key=settings.voyage_api_key)
+    client = voyageai.Client(api_key=api_key)
     result = client.embed([query], model=settings.voyage_model, input_type="query")
     return result.embeddings[0]

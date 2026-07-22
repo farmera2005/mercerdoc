@@ -33,13 +33,10 @@ class ScanResult:
         return "\n".join(p for p in parts if p)
 
 
-def classify_document(extracted_text: str, filename: str) -> ScanResult:
+def classify_document(extracted_text: str, filename: str, api_key: str) -> ScanResult:
     settings = get_settings()
-    if not settings.anthropic_api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY is not configured; AI scanning is unavailable.")
-
     text_sample = extracted_text[:MAX_INPUT_CHARS]
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    client = anthropic.Anthropic(api_key=api_key)
 
     message = client.messages.create(
         model=settings.anthropic_model,

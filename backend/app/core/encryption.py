@@ -84,3 +84,18 @@ def encrypt_text(data_key: bytes, plaintext: str) -> tuple[bytes, bytes]:
 
 def decrypt_text(data_key: bytes, ciphertext: bytes, nonce: bytes) -> str:
     return decrypt_bytes(data_key, ciphertext, nonce).decode("utf-8")
+
+
+def encrypt_with_master_key(plaintext: str) -> tuple[bytes, bytes]:
+    """Encrypt a small app-wide secret (e.g. a third-party API key) directly with
+    the master key. Used for singleton config values where per-row envelope
+    encryption's rotation benefit doesn't apply -- there's only one row."""
+    nonce = os.urandom(NONCE_SIZE)
+    aesgcm = AESGCM(_master_key())
+    ciphertext = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
+    return ciphertext, nonce
+
+
+def decrypt_with_master_key(ciphertext: bytes, nonce: bytes) -> str:
+    aesgcm = AESGCM(_master_key())
+    return aesgcm.decrypt(nonce, ciphertext, None).decode("utf-8")
