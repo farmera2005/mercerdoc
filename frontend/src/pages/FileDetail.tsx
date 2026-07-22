@@ -1,0 +1,147 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+
+import { api, ApiError } from "../api/client";
+import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
+import type { CabinetFileDetail } from "../types";
+
+export function FileDetail() {
+  const { fileId } = useParams<{ fileId: string }>();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [file, setFile] = useState<CabinetFileDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+
+  async function loadFile() {
+    if (!fileId) return;
+    try {
+      const data = await api.get<CabinetFileDetail>(`/files/${fileId}`);
+      setFile(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load file");
+    }
+  }
+
+  useEffect(() => {
+    loadFile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId]);
+
+  async function handleDeleteFile() {
+    if (!fileId || !window.confirm("Delete this file and everything in it? This cannot be undone.")) return;
+    try {
+      await api.delete(`/files/${fileId}`);
+      navigate("/");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete file");
+    }
+  }
+
+  if (error) return <div className="error-banner">{error}</div>;
+  if (!file) return <p className="text-muted">Loading...</p>;
+
+  return (
+    <div>
+      <div className="breadcrumb">
+        <Link to="/">Files</Link> / {file.title}
+      </div>
+      <div className="page-header">
+        <div>
+          <h1>{file.title}</h1>
+          {file.description && <p className="text-muted">{file.description}</p>}
+          <div>
+            {file.tags.map((tag) => (
+              <span key={tag} className="tag">
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem" }}>
+          {canEdit(user) && (
+            <button className="btn" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Cancel" : "New section"}
+            </button>
+          )}
+          {isAdmin(user) && (
+            <button className="btn btn-danger" onClick={handleDeleteFile}>
+              Delete file
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showForm && fileId && (
+        <NewSectionForm
+          fileId={fileId}
+          nextPosition={file.sections.length}
+          onCreated={() => {
+            setShowForm(false);
+            loadFile();
+          }}
+        />
+      )}
+
+      {file.sections.length === 0 && (
+        <div className="empty-state">No sections yet. Add a section to start uploading documents.</div>
+      )}
+
+      {file.sections.map((section) => (
+        <Link key={section.id} to={`/sections/${section.id}`} className="card card-link section-block">
+          <h2>{section.title}</h2>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function NewSectionForm({
+  fileId,
+  nextPosition,
+  onCreated,
+}: {
+  fileId: string;
+  nextPosition: number;
+  onCreated: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await api.post(`/files/${fileId}/sections`, { title, position: nextPosition });
+      onCreated();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to create section");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>New section</h2>
+      {error && <div className="error-banner">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor="section-title">Section title</label>
+          <input
+            id="section-title"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Correspondence, Deeds, Invoices"
+          />
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? "Creating..." : "Create section"}
+        </button>
+      </form>
+    </div>
+  );
+}

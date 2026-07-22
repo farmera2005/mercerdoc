@@ -1,0 +1,52 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-filing_cabinet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-filing_cabinet}
+      POSTGRES_DB: ${POSTGRES_DB:-filing_cabinet}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-filing_cabinet}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-filing_cabinet}:${POSTGRES_PASSWORD:-filing_cabinet}@db:5432/${POSTGRES_DB:-filing_cabinet}
+      JWT_SECRET: ${JWT_SECRET}
+      MASTER_KEY_B64: ${MASTER_KEY_B64}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5}
+      AI_SCAN_ENABLED: ${AI_SCAN_ENABLED:-true}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+      VOYAGE_MODEL: ${VOYAGE_MODEL:-voyage-3}
+      SEMANTIC_SEARCH_ENABLED: ${SEMANTIC_SEARCH_ENABLED:-true}
+      STORAGE_ROOT: /data/storage
+      CORS_ORIGINS: '["http://localhost:8080"]'
+    volumes:
+      - document_storage:/data/storage
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres_data:
+  document_storage:
