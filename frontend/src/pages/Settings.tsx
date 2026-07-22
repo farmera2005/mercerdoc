@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 
-import { api, ApiError } from "../api/client";
+import { api, ApiError, downloadBackup } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { AiConfigStatus, Role, User } from "../types";
 
@@ -139,6 +140,141 @@ export function Settings() {
       )}
 
       <UserManagement />
+      <BackupManagement />
+    </div>
+  );
+}
+
+const IMPORT_CONFIRM_PHRASE = "DELETE ALL EXISTING DATA";
+
+function BackupManagement() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [exportPassword, setExportPassword] = useState("");
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPassword, setImportPassword] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  async function handleExport(e: FormEvent) {
+    e.preventDefault();
+    setExportError(null);
+    setExporting(true);
+    try {
+      await downloadBackup(exportPassword);
+      setExportPassword("");
+    } catch (err) {
+      setExportError(err instanceof ApiError ? err.message : "Failed to export backup");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleImport(e: FormEvent) {
+    e.preventDefault();
+    if (!importFile || confirmText !== IMPORT_CONFIRM_PHRASE) return;
+    setImportError(null);
+    setImporting(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      formData.append("password", importPassword);
+      formData.append("confirm", confirmText);
+      await api.upload("/backup/import", formData);
+      logout();
+      navigate("/login", { replace: true });
+    } catch (err) {
+      setImportError(err instanceof ApiError ? err.message : "Failed to import backup");
+      setImporting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Backup</h2>
+      <p className="text-muted">
+        Export every cabinet, file, section, document, template, and user account into a single
+        password-protected ZIP file &mdash; useful for disaster recovery or moving to a new server.
+      </p>
+
+      <h3>Export</h3>
+      {exportError && <div className="error-banner">{exportError}</div>}
+      <form onSubmit={handleExport}>
+        <div className="form-group">
+          <label htmlFor="export-password">Backup password</label>
+          <input
+            id="export-password"
+            type="password"
+            required
+            minLength={8}
+            value={exportPassword}
+            onChange={(e) => setExportPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+          <span className="field-hint">
+            Documents are decrypted and the whole ZIP is re-encrypted with this password. Keep it safe
+            &mdash; it's the only thing protecting the contents, and you'll need it again to restore.
+          </span>
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={exporting || !exportPassword}>
+          {exporting ? "Exporting..." : "Export backup"}
+        </button>
+      </form>
+
+      <h3 style={{ marginTop: "1.5rem" }}>Import (restore)</h3>
+      <div className="warning-banner">
+        Restoring a backup <strong>deletes every current user, cabinet, file, and document</strong> and
+        replaces them with what's in the backup. This can't be undone. You'll be signed out afterward,
+        since your account may no longer exist once the restore completes.
+      </div>
+      {importError && <div className="error-banner">{importError}</div>}
+      <form onSubmit={handleImport}>
+        <div className="form-group">
+          <label htmlFor="import-file">Backup file</label>
+          <input
+            id="import-file"
+            type="file"
+            accept=".zip"
+            required
+            onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+          />
+        </div>
+        <div className="form-group">
+          <label htmlFor="import-password">Backup password</label>
+          <input
+            id="import-password"
+            type="password"
+            required
+            value={importPassword}
+            onChange={(e) => setImportPassword(e.target.value)}
+            autoComplete="off"
+          />
+        </div>
+        <div className="form-group">
+          <label htmlFor="import-confirm">
+            Type <code>{IMPORT_CONFIRM_PHRASE}</code> to confirm
+          </label>
+          <input
+            id="import-confirm"
+            required
+            value={confirmText}
+            onChange={(e) => setConfirmText(e.target.value)}
+            autoComplete="off"
+          />
+        </div>
+        <button
+          type="submit"
+          className="btn btn-danger"
+          disabled={importing || !importFile || confirmText !== IMPORT_CONFIRM_PHRASE}
+        >
+          {importing ? "Restoring..." : "Restore from backup"}
+        </button>
+      </form>
     </div>
   );
 }

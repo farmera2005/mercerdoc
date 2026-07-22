@@ -30,6 +30,8 @@ cabinets, and find anything again with semantic search.
    (see "Roles" below), so admins can edit everything. **Settings** (admin-only, AI keys and user management)
    lists every user with an **Edit** action &mdash; change name, email, role, active status, or reset a
    password &mdash; alongside the existing add/deactivate actions.
+7. **Backup and restore** (Settings, admin-only) &mdash; export every cabinet, file, section, document, user,
+   and template into one password-protected ZIP, and restore from one later. See "Backup and restore" below.
 
 ## Architecture
 
@@ -144,6 +146,31 @@ migrate-to-a-different-backend tool):
   saved, so a typo in the server address or a rejected password fails immediately with a clear error instead
   of silently failing on the first upload. The SMB password is encrypted at rest the same way as the AI API
   keys and is never returned by the API once set.
+
+## Backup and restore
+
+**Settings → Backup** (admin-only) can export the entire instance &mdash; every user, cabinet, cabinet
+access grant, file template, file, section, document (content included), and the AI/SMB secrets &mdash; into
+a single ZIP, and restore from one later.
+
+- **Export** decrypts everything (document content, extracted text, AI summaries, SMB passwords, AI API
+  keys) and re-encrypts the whole archive with a passphrase you choose at export time (AES via `pyzipper`).
+  That makes the backup portable to any server regardless of its master key, at the cost of the passphrase
+  being the only thing protecting the plaintext inside &mdash; store it like you would the documents
+  themselves.
+- **Import is a full restore, not a merge.** Every existing user, cabinet, file, section, and document is
+  deleted and replaced with what's in the backup, preserving the backup's original IDs. This is destructive
+  and can't be undone, so the UI requires typing an exact confirmation phrase before the restore button
+  enables. Because your own account may not exist in the backup you're restoring, you're signed out
+  immediately afterward and need to log in again with an account from the restored data.
+- **Failure safety**: nothing on disk or on an SMB share is deleted until the new data has been fully
+  written and committed to the database. If a restore fails partway through (bad password, unreachable SMB
+  share, corrupted archive), the original data is completely untouched — worst case, restoring successfully
+  leaves the *previous* generation's document files as orphaned bytes in local/SMB storage, which is safe to
+  clean up manually once you've confirmed the restore worked.
+- Restoring re-encrypts documents and secrets with whatever master key the destination server currently has,
+  and carries semantic-search embeddings forward as-is (no API key needed to make search work again
+  immediately after a restore).
 
 ## Security model
 

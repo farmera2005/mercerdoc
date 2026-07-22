@@ -89,3 +89,36 @@ export async function fetchDocumentBlobUrl(
   const blob = await fetchDocumentBlob(sectionId, documentId);
   return { url: URL.createObjectURL(blob), mimeType: blob.type || "application/octet-stream" };
 }
+
+export async function downloadBackup(password: string): Promise<void> {
+  const token = getToken();
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const res = await fetch("/api/backup/export", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ password }),
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^"]+)"?/.exec(disposition);
+  const filename = match ? match[1] : "mercer-filing-cabinet-backup.zip";
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

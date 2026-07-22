@@ -199,6 +199,16 @@ select {
   font-size: 0.9rem;
 }
 
+.warning-banner {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: var(--warning);
+  padding: 0.65rem 1rem;
+  border-radius: 6px;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
 .login-shell {
   min-height: 100vh;
   display: flex;
