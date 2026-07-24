@@ -39,6 +39,16 @@ class CabinetUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
 
+    # Only meaningful for cabinets already using network storage. Any field
+    # left as None keeps that cabinet's current value; the connection is
+    # re-tested with the merged result before anything is saved.
+    smb_server: str | None = None
+    smb_share: str | None = None
+    smb_path: str | None = None
+    smb_domain: str | None = None
+    smb_username: str | None = None
+    smb_password: str | None = None
+
 
 class CabinetOut(BaseModel):
     id: uuid.UUID

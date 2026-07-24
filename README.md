@@ -134,8 +134,8 @@ grant/revoke access to a cabinet (**Manage access** on the cabinet page); admins
 cabinet, and everyone else sees only the ones they've been granted. A cabinet a user can't access behaves
 exactly like one that doesn't exist (the API returns 404, not 403, so its existence isn't leaked).
 
-Each cabinet picks its storage location once, at creation time, and that choice is permanent (there's no
-migrate-to-a-different-backend tool):
+Each cabinet picks its storage type once, at creation time, and that choice is permanent (there's no tool
+to move a cabinet from local to network storage or back):
 
 - **Local** &mdash; documents are encrypted and written under this server's own storage volume, in a
   subdirectory unique to that cabinet.
@@ -146,6 +146,19 @@ migrate-to-a-different-backend tool):
   saved, so a typo in the server address or a rejected password fails immediately with a clear error instead
   of silently failing on the first upload. The SMB password is encrypted at rest the same way as the AI API
   keys and is never returned by the API once set.
+
+While the storage *type* is fixed, a network cabinet's connection settings are not: **Edit cabinet** on a
+network-storage cabinet lets an admin update the server address, share, subfolder, domain, username, and/or
+password (leave the password blank to keep the current one). The new settings are re-tested the same way as
+at creation time before anything is saved, so a bad update is rejected up front rather than breaking uploads
+later. Changing the server/share/folder does **not** move any already-uploaded documents — they stay at the
+old location on the file server, so pointing a cabinet at a different path/share can make its existing
+documents unreadable until you either change the setting back or move the files yourself. The UI warns about
+this whenever you edit a network cabinet's settings.
+
+Cabinets (and everything inside them — files, sections, documents) can be deleted permanently by an admin.
+Because this cascades to every document in the cabinet, the UI requires typing the cabinet's exact name into
+a confirmation field before the delete button enables, similar to the backup restore's confirmation phrase.
 
 ## Backup and restore
 

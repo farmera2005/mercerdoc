@@ -81,10 +81,57 @@ def update_cabinet(
     cabinet = db.get(Cabinet, cabinet_id)
     if not cabinet:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cabinet not found")
+
+    smb_fields_provided = any(
+        value is not None
+        for value in (
+            payload.smb_server,
+            payload.smb_share,
+            payload.smb_path,
+            payload.smb_domain,
+            payload.smb_username,
+            payload.smb_password,
+        )
+    )
+    if smb_fields_provided and cabinet.storage_type != StorageType.smb:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This cabinet uses local storage; network storage settings don't apply to it.",
+        )
+
     if payload.name is not None:
         cabinet.name = payload.name
     if payload.description is not None:
         cabinet.description = payload.description
+
+    if smb_fields_provided:
+        server = payload.smb_server if payload.smb_server is not None else cabinet.smb_server
+        share = payload.smb_share if payload.smb_share is not None else cabinet.smb_share
+        path = payload.smb_path if payload.smb_path is not None else cabinet.smb_path
+        domain = payload.smb_domain if payload.smb_domain is not None else cabinet.smb_domain
+        username = payload.smb_username if payload.smb_username is not None else cabinet.smb_username
+        password = (
+            payload.smb_password
+            if payload.smb_password is not None
+            else storage_backends.decrypt_smb_password(cabinet)
+        )
+
+        try:
+            storage_backends.check_smb_connection(
+                server=server, share=share, base_path=path, username=username, password=password, domain=domain,
+            )
+        except StorageError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        cabinet.smb_server = server
+        cabinet.smb_share = share
+        cabinet.smb_path = path
+        cabinet.smb_domain = domain
+        cabinet.smb_username = username
+        ciphertext, nonce = encrypt_with_master_key(password)
+        cabinet.encrypted_smb_password = ciphertext
+        cabinet.smb_password_nonce = nonce
+
     db.commit()
     db.refresh(cabinet)
     return cabinet

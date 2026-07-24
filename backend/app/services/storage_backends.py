@@ -141,7 +141,7 @@ class SmbStorageBackend(StorageBackend):
             raise StorageError(f"Failed deleting from \\\\{self.server}\\{self.share}: {exc}") from exc
 
 
-def _decrypt_smb_password(cabinet: Cabinet) -> str:
+def decrypt_smb_password(cabinet: Cabinet) -> str:
     if not cabinet.encrypted_smb_password or not cabinet.smb_password_nonce:
         raise StorageError(f"Cabinet {cabinet.id} is missing its stored SMB password.")
     return decrypt_with_master_key(cabinet.encrypted_smb_password, cabinet.smb_password_nonce)
@@ -157,7 +157,7 @@ def get_backend_for_cabinet(cabinet: Cabinet) -> StorageBackend:
             share=cabinet.smb_share,
             base_path=cabinet.smb_path,
             username=cabinet.smb_username,
-            password=_decrypt_smb_password(cabinet),
+            password=decrypt_smb_password(cabinet),
             domain=cabinet.smb_domain,
         )
     raise StorageError(f"Unknown storage_type: {cabinet.storage_type}")

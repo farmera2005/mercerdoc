@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../api/client";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
@@ -8,12 +8,14 @@ import type { Cabinet, CabinetAccessEntry, CabinetFile, FileTemplate, User } fro
 export function CabinetDetail() {
   const { cabinetId } = useParams<{ cabinetId: string }>();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [cabinet, setCabinet] = useState<Cabinet | null>(null);
   const [files, setFiles] = useState<CabinetFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showAccess, setShowAccess] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
 
   async function loadCabinet() {
     if (!cabinetId) return;
@@ -71,6 +73,11 @@ export function CabinetDetail() {
               {showForm ? "Cancel" : "New file"}
             </button>
           )}
+          {isAdmin(user) && (
+            <button className="btn btn-danger" onClick={() => setShowDelete((v) => !v)}>
+              {showDelete ? "Cancel" : "Delete cabinet"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -84,6 +91,13 @@ export function CabinetDetail() {
             setCabinet(updated);
             setShowEdit(false);
           }}
+        />
+      )}
+      {showDelete && (
+        <DeleteCabinetForm
+          cabinet={cabinet}
+          onCancel={() => setShowDelete(false)}
+          onDeleted={() => navigate("/")}
         />
       )}
       {showAccess && cabinetId && <AccessManagement cabinetId={cabinetId} />}
@@ -123,18 +137,32 @@ function EditCabinetForm({
 }) {
   const [name, setName] = useState(cabinet.name);
   const [description, setDescription] = useState(cabinet.description ?? "");
+  const [smbServer, setSmbServer] = useState(cabinet.smb_server ?? "");
+  const [smbShare, setSmbShare] = useState(cabinet.smb_share ?? "");
+  const [smbPath, setSmbPath] = useState(cabinet.smb_path ?? "");
+  const [smbDomain, setSmbDomain] = useState(cabinet.smb_domain ?? "");
+  const [smbUsername, setSmbUsername] = useState(cabinet.smb_username ?? "");
+  const [smbPassword, setSmbPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const isSmb = cabinet.storage_type === "smb";
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const updated = await api.patch<Cabinet>(`/cabinets/${cabinet.id}`, {
-        name,
-        description: description || null,
-      });
+      const payload: Record<string, unknown> = { name, description: description || null };
+      if (isSmb) {
+        payload.smb_server = smbServer;
+        payload.smb_share = smbShare;
+        payload.smb_path = smbPath || null;
+        payload.smb_domain = smbDomain || null;
+        payload.smb_username = smbUsername;
+        if (smbPassword) payload.smb_password = smbPassword;
+      }
+      const updated = await api.patch<Cabinet>(`/cabinets/${cabinet.id}`, payload);
       onSaved(updated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save cabinet");
@@ -161,7 +189,63 @@ function EditCabinetForm({
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <span className="field-hint">Storage location can't be changed after a cabinet is created.</span>
+        {isSmb ? (
+          <>
+            <div className="warning-banner">
+              Changing the server, share, or folder points this cabinet at a different physical location.
+              Documents already uploaded stay where they are &mdash; they won't move automatically, so they
+              may become unreadable until you either change these settings back or move the files yourself
+              on the file server.
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-smb-server">Server address</label>
+              <input
+                id="edit-smb-server"
+                required
+                value={smbServer}
+                onChange={(e) => setSmbServer(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-smb-share">Share name</label>
+              <input id="edit-smb-share" required value={smbShare} onChange={(e) => setSmbShare(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-smb-path">Folder within the share (optional)</label>
+              <input id="edit-smb-path" value={smbPath} onChange={(e) => setSmbPath(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-smb-domain">Domain (optional)</label>
+              <input id="edit-smb-domain" value={smbDomain} onChange={(e) => setSmbDomain(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-smb-username">Username</label>
+              <input
+                id="edit-smb-username"
+                required
+                value={smbUsername}
+                onChange={(e) => setSmbUsername(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-smb-password">New password (optional)</label>
+              <input
+                id="edit-smb-password"
+                type="password"
+                value={smbPassword}
+                onChange={(e) => setSmbPassword(e.target.value)}
+                placeholder="Leave blank to keep the current password"
+                autoComplete="new-password"
+              />
+              <span className="field-hint">
+                The connection is re-tested with these settings before they're saved.
+              </span>
+            </div>
+          </>
+        ) : (
+          <span className="field-hint">Storage location can't be changed after a cabinet is created.</span>
+        )}
         <div className="doc-actions" style={{ marginTop: "0.75rem" }}>
           <button type="submit" className="btn btn-primary" disabled={submitting}>
             {submitting ? "Saving..." : "Save"}
@@ -171,6 +255,67 @@ function EditCabinetForm({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function DeleteCabinetForm({
+  cabinet,
+  onCancel,
+  onDeleted,
+}: {
+  cabinet: Cabinet;
+  onCancel: () => void;
+  onDeleted: () => void;
+}) {
+  const [confirmText, setConfirmText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDelete() {
+    setError(null);
+    setDeleting(true);
+    try {
+      await api.delete(`/cabinets/${cabinet.id}`);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete cabinet");
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Delete cabinet</h2>
+      <div className="warning-banner">
+        This permanently deletes <strong>{cabinet.name}</strong> and every file, section, and document
+        inside it. This can't be undone.
+      </div>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="form-group">
+        <label htmlFor="delete-cabinet-confirm">
+          Type <code>{cabinet.name}</code> to confirm
+        </label>
+        <input
+          id="delete-cabinet-confirm"
+          value={confirmText}
+          onChange={(e) => setConfirmText(e.target.value)}
+          autoComplete="off"
+        />
+      </div>
+      <div className="doc-actions">
+        <button
+          type="button"
+          className="btn btn-danger"
+          disabled={deleting || confirmText !== cabinet.name}
+          onClick={handleDelete}
+        >
+          {deleting ? "Deleting..." : "Delete permanently"}
+        </button>
+        <button type="button" className="btn" onClick={onCancel} disabled={deleting}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
