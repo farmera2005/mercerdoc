@@ -1,0 +1,20 @@
+[Unit]
+Description=Mercer Filing Cabinet in-app update daemon
+Documentation=https://github.com/farmera2005/mercerdoc
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Change this to wherever this repo is actually checked out on this server.
+WorkingDirectory=/opt/mercerdoc
+ExecStart=/opt/mercerdoc/update-daemon.sh
+Restart=always
+RestartSec=5
+# Poll for a trigger every 5s by default; override here if you want a
+# different interval (see update-daemon.sh's UPDATE_DAEMON_POLL_SECONDS).
+# Environment=UPDATE_DAEMON_POLL_SECONDS=10
+
+[Install]
+WantedBy=multi-user.target

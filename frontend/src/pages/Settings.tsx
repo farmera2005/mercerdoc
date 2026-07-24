@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 
 import { api, ApiError, downloadBackup } from "../api/client";
 import { useAuth } from "../context/AuthContext";
-import type { AiConfigStatus, Role, UpdateCheck, User } from "../types";
+import type { AiConfigStatus, Role, UpdateCheck, UpdateStatus, User } from "../types";
+
+const IN_PROGRESS_UPDATE_STATUSES = new Set(["queued", "backing_up", "backed_up", "updating"]);
 
 export function Settings() {
   const [status, setStatus] = useState<AiConfigStatus | null>(null);
@@ -152,12 +154,40 @@ function SoftwareVersion() {
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
 
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [showUpdateForm, setShowUpdateForm] = useState(false);
+  const [updatePassword, setUpdatePassword] = useState("");
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [submittingUpdate, setSubmittingUpdate] = useState(false);
+
   useEffect(() => {
     api
       .get<{ version: string }>("/version")
       .then((data) => setVersion(data.version))
       .catch(() => setVersion(null));
+    api
+      .get<UpdateStatus>("/update/status")
+      .then(setUpdateStatus)
+      .catch(() => {
+        /* the daemon/control files may not exist yet -- fine, nothing to show */
+      });
   }, []);
+
+  const inProgress = updateStatus ? IN_PROGRESS_UPDATE_STATUSES.has(updateStatus.status) : false;
+
+  useEffect(() => {
+    if (!inProgress) return;
+    const interval = setInterval(() => {
+      api
+        .get<UpdateStatus>("/update/status")
+        .then(setUpdateStatus)
+        .catch(() => {
+          /* expected during the container swap -- the backend is briefly
+             unreachable while it restarts; just try again next tick */
+        });
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [inProgress]);
 
   async function handleCheck() {
     setError(null);
@@ -169,6 +199,22 @@ function SoftwareVersion() {
       setError(err instanceof ApiError ? err.message : "Failed to check for updates");
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function handleStartUpdate(e: FormEvent) {
+    e.preventDefault();
+    setUpdateError(null);
+    setSubmittingUpdate(true);
+    try {
+      const data = await api.post<UpdateStatus>("/update/apply", { backup_password: updatePassword });
+      setUpdateStatus(data);
+      setShowUpdateForm(false);
+      setUpdatePassword("");
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "Failed to start the update");
+    } finally {
+      setSubmittingUpdate(false);
     }
   }
 
@@ -204,15 +250,80 @@ function SoftwareVersion() {
         </p>
       )}
 
-      <button className="btn" onClick={handleCheck} disabled={checking}>
-        {checking ? "Checking..." : "Check for updates"}
-      </button>
+      <div className="doc-actions">
+        <button className="btn" onClick={handleCheck} disabled={checking}>
+          {checking ? "Checking..." : "Check for updates"}
+        </button>
+        {!inProgress && (
+          <button className="btn btn-primary" onClick={() => setShowUpdateForm((v) => !v)}>
+            {showUpdateForm ? "Cancel" : "Update now"}
+          </button>
+        )}
+      </div>
+
+      {inProgress && (
+        <div className="warning-banner" style={{ marginTop: "0.75rem" }}>
+          Update in progress ({updateStatus?.status}) &mdash; the app may be briefly unreachable while it
+          restarts. This page checks automatically every few seconds.
+        </div>
+      )}
+
+      {updateStatus?.status === "success" && (
+        <div className="ai-summary-block" style={{ marginTop: "0.75rem" }}>
+          <p>
+            Update complete{updateStatus.from_version && updateStatus.to_version ? (
+              <>
+                : <strong>{updateStatus.from_version}</strong> &rarr; <strong>{updateStatus.to_version}</strong>
+              </>
+            ) : (
+              "."
+            )}
+            {updateStatus.note && <> {updateStatus.note}</>}
+          </p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>
+            Reload page
+          </button>
+        </div>
+      )}
+
+      {updateStatus?.status === "failed" && (
+        <div className="error-banner" style={{ marginTop: "0.75rem" }}>
+          Update failed: {updateStatus.error ?? "unknown error"}.
+          {updateStatus.backup_path && <> A backup was taken first, at {updateStatus.backup_path}.</>} Check
+          the update daemon's log on the server for details.
+        </div>
+      )}
+
+      {showUpdateForm && (
+        <form onSubmit={handleStartUpdate} style={{ marginTop: "0.75rem" }}>
+          <div className="warning-banner">
+            This takes a full backup, then pulls the latest code, rebuilds, and restarts. The app will be
+            briefly unreachable during the restart.
+          </div>
+          {updateError && <div className="error-banner">{updateError}</div>}
+          <div className="form-group">
+            <label htmlFor="update-backup-password">Backup password (min 8 characters)</label>
+            <input
+              id="update-backup-password"
+              type="password"
+              required
+              minLength={8}
+              value={updatePassword}
+              onChange={(e) => setUpdatePassword(e.target.value)}
+              autoComplete="new-password"
+            />
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={submittingUpdate}>
+            {submittingUpdate ? "Starting..." : "Start update"}
+          </button>
+        </form>
+      )}
 
       <p className="field-hint" style={{ marginTop: "0.75rem" }}>
-        Updates are installed by an admin running <code>./update.sh</code> on the server &mdash; it takes a
-        full backup automatically before pulling and applying anything. There's no in-app "update now"
-        button, since applying an update to a document management system holding company records is
-        deliberately a manual, deliberate step.
+        Updating requires <code>update-daemon.sh</code> to be running on the server (see the README) &mdash;
+        it's what actually pulls, rebuilds, and restarts, kept separate from this app's own container so an
+        update can never be interrupted by the very restart it's performing. You can also run{" "}
+        <code>./update.sh</code> directly on the server instead of using this button.
       </p>
     </div>
   );

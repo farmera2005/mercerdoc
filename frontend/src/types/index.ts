@@ -136,3 +136,20 @@ export interface UpdateCheck {
   url: string | null;
   reason: string | null;
 }
+
+// Free-form: written by different processes (the API, the CLI inside the
+// container, and update-daemon.sh on the host) at different stages, so
+// fields beyond `status` are all optional and best-effort.
+export interface UpdateStatus {
+  status: "idle" | "queued" | "backing_up" | "backed_up" | "updating" | "success" | "failed" | string;
+  updated_at?: string;
+  requested_at?: string;
+  requested_by?: string;
+  current_version?: string;
+  from_version?: string;
+  to_version?: string;
+  backup_path?: string;
+  backup_container_path?: string;
+  error?: string;
+  note?: string;
+}
