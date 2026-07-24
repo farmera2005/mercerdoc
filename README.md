@@ -32,6 +32,9 @@ cabinets, and find anything again with semantic search.
    password &mdash; alongside the existing add/deactivate actions.
 7. **Backup and restore** (Settings, admin-only) &mdash; export every cabinet, file, section, document, user,
    and template into one password-protected ZIP, and restore from one later. See "Backup and restore" below.
+8. **Updating** (Settings, admin-only) &mdash; the app shows its current version and can check whether a
+   newer one exists; actually installing an update is a deliberate, admin-run step (`./update.sh`), never an
+   in-app button. See "Updating" below.
 
 ## Architecture
 
@@ -184,6 +187,40 @@ a single ZIP, and restore from one later.
 - Restoring re-encrypts documents and secrets with whatever master key the destination server currently has,
   and carries semantic-search embeddings forward as-is (no API key needed to make search work again
   immediately after a restore).
+
+## Updating
+
+**Settings → Software version** (admin-only) shows the version currently running and has a **Check for
+updates** button, which does a best-effort lookup against this repository's GitHub releases/tags. If that
+repo is private, rate-limited, or unreachable (air-gapped deployments), the check just reports that it
+couldn't tell — that's expected, not an error, and doesn't block anything.
+
+There is deliberately **no in-app "update now" button.** Installing an update is a manual step an admin runs
+on the server:
+
+```
+./update.sh
+```
+
+What it does, in order, refusing to continue if any step looks unsafe:
+
+1. Refuses to run if there are uncommitted changes to tracked files, or if the backend container isn't
+   currently running.
+2. Fetches from `origin` and shows what commits (if any) are new on the tracked branch, then asks for
+   confirmation.
+3. **Always takes a full encrypted backup first** (prompts for a backup password, same mechanism as
+   Settings → Backup, run directly inside the container via a small CLI so it doesn't need an admin login).
+   The backup is copied out to `./backups/` on the host and verified non-empty before anything else happens
+   — if the backup fails for any reason, the script stops right there.
+4. `git pull --ff-only` (refuses a non-fast-forward pull rather than guessing how to merge/rebase for you),
+   `docker compose build`, `docker compose up -d`. Database migrations run automatically on backend startup,
+   same as they do on every boot — there's no separate migration step.
+5. Polls `/api/health` until the app responds, then prints the version change and where the backup landed.
+
+If something goes wrong after updating, the printed instructions cover both options: restore the pre-update
+backup from Settings → Backup (replaces all data with the backed-up state), or roll back the code with
+`git checkout <previous commit> && docker compose build && docker compose up -d` if the problem is
+code-only and the data is fine.
 
 ## Security model
 

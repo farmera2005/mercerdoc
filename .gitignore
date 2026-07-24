@@ -24,6 +24,9 @@ npm-debug.log*
 storage/
 backend/storage/
 
+# Backups created by update.sh (contain decrypted company records; never commit these)
+/backups/
+
 # Editors / OS
 .DS_Store
 .vscode/

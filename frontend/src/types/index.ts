@@ -114,3 +114,12 @@ export interface FileTemplate {
   created_by: string;
   created_at: string;
 }
+
+export interface UpdateCheck {
+  current: string;
+  checked: boolean;
+  latest: string | null;
+  update_available: boolean | null;
+  url: string | null;
+  reason: string | null;
+}

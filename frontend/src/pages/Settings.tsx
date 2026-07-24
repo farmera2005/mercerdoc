@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api, ApiError, downloadBackup } from "../api/client";
 import { useAuth } from "../context/AuthContext";
-import type { AiConfigStatus, Role, User } from "../types";
+import type { AiConfigStatus, Role, UpdateCheck, User } from "../types";
 
 export function Settings() {
   const [status, setStatus] = useState<AiConfigStatus | null>(null);
@@ -141,6 +141,79 @@ export function Settings() {
 
       <UserManagement />
       <BackupManagement />
+      <SoftwareVersion />
+    </div>
+  );
+}
+
+function SoftwareVersion() {
+  const [version, setVersion] = useState<string | null>(null);
+  const [check, setCheck] = useState<UpdateCheck | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<{ version: string }>("/version")
+      .then((data) => setVersion(data.version))
+      .catch(() => setVersion(null));
+  }, []);
+
+  async function handleCheck() {
+    setError(null);
+    setChecking(true);
+    try {
+      const data = await api.get<UpdateCheck>("/version/check");
+      setCheck(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to check for updates");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Software version</h2>
+      <p className="text-muted">
+        Currently running: <strong>{version ?? "unknown"}</strong>
+      </p>
+      {error && <div className="error-banner">{error}</div>}
+
+      {check && (
+        <p>
+          {check.checked ? (
+            check.update_available ? (
+              <>
+                Version <strong>{check.latest}</strong> is available.
+                {check.url && (
+                  <>
+                    {" "}
+                    <a href={check.url} target="_blank" rel="noreferrer">
+                      View release
+                    </a>
+                  </>
+                )}
+              </>
+            ) : (
+              "You're on the latest version."
+            )
+          ) : (
+            <span className="text-muted">{check.reason ?? "Couldn't check for updates."}</span>
+          )}
+        </p>
+      )}
+
+      <button className="btn" onClick={handleCheck} disabled={checking}>
+        {checking ? "Checking..." : "Check for updates"}
+      </button>
+
+      <p className="field-hint" style={{ marginTop: "0.75rem" }}>
+        Updates are installed by an admin running <code>./update.sh</code> on the server &mdash; it takes a
+        full backup automatically before pulling and applying anything. There's no in-app "update now"
+        button, since applying an update to a document management system holding company records is
+        deliberately a manual, deliberate step.
+      </p>
     </div>
   );
 }
