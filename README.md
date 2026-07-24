@@ -32,9 +32,9 @@ cabinets, and find anything again with semantic search.
    password &mdash; alongside the existing add/deactivate actions.
 7. **Backup and restore** (Settings, admin-only) &mdash; export every cabinet, file, section, document, user,
    and template into one password-protected ZIP, and restore from one later. See "Backup and restore" below.
-8. **Updating** (Settings, admin-only) &mdash; the app shows its current version and can check whether a
-   newer one exists; actually installing an update is a deliberate, admin-run step (`./update.sh`), never an
-   in-app button. See "Updating" below.
+8. **Updating** (Settings, admin-only) &mdash; the app shows its current version, can check whether a newer
+   one exists, and can trigger an update directly with an in-app **Update now** button (in addition to the
+   admin-run `./update.sh` script). See "Updating" below.
 9. **Custom fields** &mdash; an admin can add fields (text, number, date, or a dropdown of fixed choices) to
    a cabinet from **Custom fields** on the cabinet page; every file in that cabinet shares the same set of
    fields to fill in and edit. See "Custom fields" below.
@@ -212,8 +212,13 @@ updates** button, which does a best-effort lookup against this repository's GitH
 repo is private, rate-limited, or unreachable (air-gapped deployments), the check just reports that it
 couldn't tell — that's expected, not an error, and doesn't block anything.
 
-There is deliberately **no in-app "update now" button.** Installing an update is a manual step an admin runs
-on the server:
+There are two ways to actually install an update: the in-app **Update now** button, or running `./update.sh`
+by hand. Both take a full backup first and run the exact same pull/build/restart sequence — the button is
+just a convenient trigger for it.
+
+### Option A: `./update.sh` (no extra setup required)
+
+Run directly on the server:
 
 ```
 ./update.sh
@@ -238,6 +243,33 @@ If something goes wrong after updating, the printed instructions cover both opti
 backup from Settings → Backup (replaces all data with the backed-up state), or roll back the code with
 `git checkout <previous commit> && docker compose build && docker compose up -d` if the problem is
 code-only and the data is fine.
+
+### Option B: the in-app "Update now" button (requires `update-daemon.sh` running on the host)
+
+Updating the backend means stopping and replacing the very container that would be running the update — a
+process doing that from inside its own soon-to-be-replaced container risks being killed mid-sequence (e.g.
+after `docker compose up -d` stops the old container but before the new one is confirmed healthy), leaving
+the stack down with nothing left to finish the job. So the button doesn't update anything by itself: it just
+queues a request. A small companion script, **`update-daemon.sh`**, runs directly on the host (outside any
+container, so it's never a casualty of the containers it's restarting) and polls for that request every few
+seconds, running the same backup → pull → build → restart sequence as `update.sh`.
+
+To enable the button, install the daemon as a systemd service once per server:
+
+```
+sudo cp mercerdoc-update-daemon.service.example /etc/systemd/system/mercerdoc-update-daemon.service
+sudo sed -i 's#/opt/mercerdoc#/actual/path/to/this/checkout#' /etc/systemd/system/mercerdoc-update-daemon.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now mercerdoc-update-daemon
+```
+
+(`Restart=always` means it comes back after a crash or reboot — a bare `nohup ... &` wouldn't.) Then, from
+**Settings → Software version**, click **Update now**, enter a backup password, and confirm. The page polls
+`/api/update/status` every few seconds and shows progress (queued → backing up → updating), tolerating the
+brief window where the backend is unreachable mid-restart, then reports success (with the version change) or
+failure (with the error and where the pre-update backup landed) once the daemon finishes. If the daemon isn't
+installed/running, the trigger just sits queued forever — falling back to `./update.sh` always works
+regardless.
 
 ## Security model
 

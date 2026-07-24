@@ -13,6 +13,7 @@ from app.routers import (
     search,
     sections,
     setup,
+    update,
     users,
     version,
 )
@@ -44,6 +45,7 @@ app.include_router(documents.router)
 app.include_router(search.router)
 app.include_router(backup.router)
 app.include_router(version.router)
+app.include_router(update.router)
 
 
 @app.get("/api/health")
