@@ -2,7 +2,20 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import auth, backup, cabinets, documents, file_templates, files, search, sections, setup, users, version
+from app.routers import (
+    auth,
+    backup,
+    cabinets,
+    custom_fields,
+    documents,
+    file_templates,
+    files,
+    search,
+    sections,
+    setup,
+    users,
+    version,
+)
 from app.services.version import get_current_version
 
 settings = get_settings()
@@ -21,6 +34,7 @@ app.include_router(auth.router)
 app.include_router(setup.router)
 app.include_router(users.router)
 app.include_router(cabinets.router)
+app.include_router(custom_fields.router)
 app.include_router(file_templates.router)
 app.include_router(files.router)
 app.include_router(files.file_lookup_router)

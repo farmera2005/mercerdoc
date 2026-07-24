@@ -2,8 +2,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../api/client";
+import { CustomFieldsFormGroup } from "../components/CustomFieldInputs";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
-import type { Cabinet, CabinetFile, CabinetFileDetail } from "../types";
+import type { Cabinet, CabinetFile, CabinetFileDetail, CustomField } from "../types";
 
 export function FileDetail() {
   const { fileId } = useParams<{ fileId: string }>();
@@ -11,6 +12,7 @@ export function FileDetail() {
   const navigate = useNavigate();
   const [file, setFile] = useState<CabinetFileDetail | null>(null);
   const [cabinet, setCabinet] = useState<Cabinet | null>(null);
+  const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
@@ -22,6 +24,8 @@ export function FileDetail() {
       setFile(data);
       const parentCabinet = await api.get<Cabinet>(`/cabinets/${data.cabinet_id}`);
       setCabinet(parentCabinet);
+      const fields = await api.get<CustomField[]>(`/cabinets/${data.cabinet_id}/custom-fields`);
+      setCustomFields(fields);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load file");
     }
@@ -69,6 +73,16 @@ export function FileDetail() {
               </span>
             ))}
           </div>
+          {customFields.length > 0 && (
+            <dl className="custom-field-list">
+              {customFields.map((field) => (
+                <div key={field.id} className="custom-field-row">
+                  <dt className="text-muted">{field.label}</dt>
+                  <dd>{file.custom_field_values[field.id] || <span className="text-muted">&mdash;</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           {canEdit(user) && (
@@ -92,6 +106,7 @@ export function FileDetail() {
       {showEdit && (
         <EditFileForm
           file={file}
+          customFields={customFields}
           onCancel={() => setShowEdit(false)}
           onSaved={(updated) => {
             setFile({ ...updated, sections: file.sections });
@@ -125,16 +140,19 @@ export function FileDetail() {
 
 function EditFileForm({
   file,
+  customFields,
   onCancel,
   onSaved,
 }: {
   file: CabinetFileDetail;
+  customFields: CustomField[];
   onCancel: () => void;
   onSaved: (updated: CabinetFile) => void;
 }) {
   const [title, setTitle] = useState(file.title);
   const [description, setDescription] = useState(file.description ?? "");
   const [tags, setTags] = useState(file.tags.join(", "));
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>(file.custom_field_values);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -150,6 +168,7 @@ function EditFileForm({
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean),
+        custom_field_values: customFieldValues,
       });
       onSaved(updated);
     } catch (err) {
@@ -181,6 +200,11 @@ function EditFileForm({
           <label htmlFor="file-tags">Tags (comma separated)</label>
           <input id="file-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="hr, contracts" />
         </div>
+        <CustomFieldsFormGroup
+          fields={customFields}
+          values={customFieldValues}
+          onChange={(fieldId, value) => setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))}
+        />
         <div className="doc-actions">
           <button type="submit" className="btn btn-primary" disabled={submitting}>
             {submitting ? "Saving..." : "Save"}

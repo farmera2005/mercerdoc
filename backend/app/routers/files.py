@@ -12,6 +12,7 @@ from app.models.section import Section
 from app.models.user import User
 from app.schemas.file import CabinetFileCreate, CabinetFileDetail, CabinetFileOut, CabinetFileUpdate
 from app.services import cabinet_access, storage, storage_backends
+from app.services.custom_fields import CustomFieldError, validate_values
 from app.services.storage_backends import StorageError
 
 # Nested under a cabinet: listing/creating files always happens in the context
@@ -50,11 +51,17 @@ def create_file(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
         section_titles = template.section_titles
 
+    try:
+        validate_values(db, cabinet_id, payload.custom_field_values)
+    except CustomFieldError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
     cabinet_file = CabinetFile(
         cabinet_id=cabinet_id,
         title=payload.title,
         description=payload.description,
         tags=payload.tags,
+        custom_field_values=payload.custom_field_values,
         created_by=user.id,
     )
     db.add(cabinet_file)
@@ -90,12 +97,19 @@ def update_file(
     if not cabinet_file:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
     cabinet_access.ensure_file_access(db, user, cabinet_file)
+    if payload.custom_field_values is not None:
+        try:
+            validate_values(db, cabinet_file.cabinet_id, payload.custom_field_values)
+        except CustomFieldError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if payload.title is not None:
         cabinet_file.title = payload.title
     if payload.description is not None:
         cabinet_file.description = payload.description
     if payload.tags is not None:
         cabinet_file.tags = payload.tags
+    if payload.custom_field_values is not None:
+        cabinet_file.custom_field_values = payload.custom_field_values
     db.commit()
     db.refresh(cabinet_file)
     return cabinet_file

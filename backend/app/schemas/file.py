@@ -11,12 +11,14 @@ class CabinetFileCreate(BaseModel):
     description: str | None = None
     tags: list[str] = []
     template_id: uuid.UUID | None = None
+    custom_field_values: dict[str, str] = {}
 
 
 class CabinetFileUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     tags: list[str] | None = None
+    custom_field_values: dict[str, str] | None = None
 
 
 class CabinetFileOut(BaseModel):
@@ -25,6 +27,7 @@ class CabinetFileOut(BaseModel):
     title: str
     description: str | None
     tags: list[str]
+    custom_field_values: dict[str, str]
     created_by: uuid.UUID
     created_at: datetime
     updated_at: datetime

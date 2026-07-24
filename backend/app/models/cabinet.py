@@ -55,6 +55,9 @@ class Cabinet(Base):
     access_grants: Mapped[list["CabinetAccess"]] = relationship(
         "CabinetAccess", back_populates="cabinet", cascade="all, delete-orphan"
     )
+    custom_fields: Mapped[list["CustomField"]] = relationship(
+        "CustomField", back_populates="cabinet", cascade="all, delete-orphan", order_by="CustomField.position"
+    )
 
 
 class CabinetAccess(Base):

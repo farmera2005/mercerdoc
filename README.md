@@ -35,6 +35,9 @@ cabinets, and find anything again with semantic search.
 8. **Updating** (Settings, admin-only) &mdash; the app shows its current version and can check whether a
    newer one exists; actually installing an update is a deliberate, admin-run step (`./update.sh`), never an
    in-app button. See "Updating" below.
+9. **Custom fields** &mdash; an admin can add fields (text, number, date, or a dropdown of fixed choices) to
+   a cabinet from **Custom fields** on the cabinet page; every file in that cabinet shares the same set of
+   fields to fill in and edit. See "Custom fields" below.
 
 ## Architecture
 
@@ -162,6 +165,20 @@ this whenever you edit a network cabinet's settings.
 Cabinets (and everything inside them — files, sections, documents) can be deleted permanently by an admin.
 Because this cascades to every document in the cabinet, the UI requires typing the cabinet's exact name into
 a confirmation field before the delete button enables, similar to the backup restore's confirmation phrase.
+
+## Custom fields
+
+**Custom fields** on a cabinet page (admin-only to manage) let you define extra enterable fields beyond the
+built-in title/description/tags — e.g. *Case Number* (text), *Property Value* (number), *Closing Date*
+(date), or *Status* (a dropdown of fixed choices you define). The field schema lives on the **cabinet**, so
+every file inside it shares the same set of fields; anyone who can edit a file (editor+) can fill in or
+change its values, and the values show up right on the file page.
+
+Values are validated against the field's type before saving: a number field rejects non-numeric input, a
+date field requires `YYYY-MM-DD`, and a dropdown only accepts one of its defined options — an empty value is
+always allowed regardless of type, so a file doesn't need every field filled in immediately. Deleting a
+field definition doesn't touch files that already had a value for it; that value just stops being shown,
+since the display is driven by the cabinet's current field list, not a scan of old data.
 
 ## Backup and restore
 

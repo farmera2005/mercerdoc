@@ -2,8 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../api/client";
+import { CustomFieldsFormGroup } from "../components/CustomFieldInputs";
 import { canEdit, isAdmin, useAuth } from "../context/AuthContext";
-import type { Cabinet, CabinetAccessEntry, CabinetFile, FileTemplate, User } from "../types";
+import type { Cabinet, CabinetAccessEntry, CabinetFile, CustomField, CustomFieldType, FileTemplate, User } from "../types";
+
+const CUSTOM_FIELD_TYPES: CustomFieldType[] = ["text", "number", "date", "dropdown"];
 
 export function CabinetDetail() {
   const { cabinetId } = useParams<{ cabinetId: string }>();
@@ -16,6 +19,7 @@ export function CabinetDetail() {
   const [showAccess, setShowAccess] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [showFields, setShowFields] = useState(false);
 
   async function loadCabinet() {
     if (!cabinetId) return;
@@ -68,6 +72,11 @@ export function CabinetDetail() {
               {showAccess ? "Hide access" : "Manage access"}
             </button>
           )}
+          {isAdmin(user) && (
+            <button className="btn" onClick={() => setShowFields((v) => !v)}>
+              {showFields ? "Hide custom fields" : "Custom fields"}
+            </button>
+          )}
           {canEdit(user) && (
             <button className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
               {showForm ? "Cancel" : "New file"}
@@ -100,6 +109,7 @@ export function CabinetDetail() {
           onDeleted={() => navigate("/")}
         />
       )}
+      {showFields && cabinetId && <CustomFieldsManagement cabinetId={cabinetId} />}
       {showAccess && cabinetId && <AccessManagement cabinetId={cabinetId} />}
       {showForm && cabinetId && (
         <NewFileForm cabinetId={cabinetId} onCreated={() => { setShowForm(false); loadFiles(); }} />
@@ -326,6 +336,8 @@ function NewFileForm({ cabinetId, onCreated }: { cabinetId: string; onCreated: (
   const [tags, setTags] = useState("");
   const [templates, setTemplates] = useState<FileTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [customFields, setCustomFields] = useState<CustomField[]>([]);
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -334,7 +346,11 @@ function NewFileForm({ cabinetId, onCreated }: { cabinetId: string; onCreated: (
       .get<FileTemplate[]>("/file-templates")
       .then(setTemplates)
       .catch(() => setTemplates([]));
-  }, []);
+    api
+      .get<CustomField[]>(`/cabinets/${cabinetId}/custom-fields`)
+      .then(setCustomFields)
+      .catch(() => setCustomFields([]));
+  }, [cabinetId]);
 
   const selectedTemplate = templates.find((t) => t.id === templateId);
 
@@ -351,6 +367,7 @@ function NewFileForm({ cabinetId, onCreated }: { cabinetId: string; onCreated: (
           .map((t) => t.trim())
           .filter(Boolean),
         template_id: templateId || undefined,
+        custom_field_values: customFieldValues,
       });
       onCreated();
     } catch (err) {
@@ -404,9 +421,292 @@ function NewFileForm({ cabinetId, onCreated }: { cabinetId: string; onCreated: (
             </span>
           )}
         </div>
+        <CustomFieldsFormGroup
+          fields={customFields}
+          values={customFieldValues}
+          onChange={(fieldId, value) => setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))}
+        />
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? "Creating..." : "Create file"}
         </button>
+      </form>
+    </div>
+  );
+}
+
+function CustomFieldsManagement({ cabinetId }: { cabinetId: string }) {
+  const [fields, setFields] = useState<CustomField[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const data = await api.get<CustomField[]>(`/cabinets/${cabinetId}/custom-fields`);
+      setFields(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load custom fields");
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cabinetId]);
+
+  async function handleDelete(fieldId: string) {
+    if (
+      !window.confirm(
+        "Delete this custom field? Values already entered for it on existing files will no longer be shown.",
+      )
+    )
+      return;
+    setError(null);
+    try {
+      await api.delete(`/cabinets/${cabinetId}/custom-fields/${fieldId}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete field");
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="page-header">
+        <h2>Custom fields</h2>
+        <button className="btn" onClick={() => setShowForm((v) => !v)}>
+          {showForm ? "Cancel" : "Add field"}
+        </button>
+      </div>
+      <p className="text-muted">Every file in this cabinet shares this set of fields to fill in.</p>
+      {error && <div className="error-banner">{error}</div>}
+
+      {showForm && (
+        <NewCustomFieldForm
+          cabinetId={cabinetId}
+          nextPosition={fields.length}
+          onCreated={() => {
+            setShowForm(false);
+            load();
+          }}
+        />
+      )}
+
+      {fields.length === 0 && !showForm && <div className="empty-state">No custom fields yet.</div>}
+
+      {fields.map((field) =>
+        editingId === field.id ? (
+          <EditCustomFieldForm
+            key={field.id}
+            cabinetId={cabinetId}
+            field={field}
+            onCancel={() => setEditingId(null)}
+            onSaved={() => {
+              setEditingId(null);
+              load();
+            }}
+          />
+        ) : (
+          <div className="doc-row" key={field.id}>
+            <div className="doc-meta">
+              <div className="doc-filename">{field.label}</div>
+              <div>
+                <span className="tag">{field.field_type}</span>
+                {field.field_type === "dropdown" && (
+                  <span className="text-muted"> {field.options.join(", ")}</span>
+                )}
+              </div>
+            </div>
+            <div className="doc-actions">
+              <button className="btn" onClick={() => setEditingId(field.id)}>
+                Edit
+              </button>
+              <button className="btn btn-danger" onClick={() => handleDelete(field.id)}>
+                Delete
+              </button>
+            </div>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+function NewCustomFieldForm({
+  cabinetId,
+  nextPosition,
+  onCreated,
+}: {
+  cabinetId: string;
+  nextPosition: number;
+  onCreated: () => void;
+}) {
+  const [label, setLabel] = useState("");
+  const [fieldType, setFieldType] = useState<CustomFieldType>("text");
+  const [optionsText, setOptionsText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await api.post(`/cabinets/${cabinetId}/custom-fields`, {
+        label,
+        field_type: fieldType,
+        options:
+          fieldType === "dropdown"
+            ? optionsText
+                .split("\n")
+                .map((o) => o.trim())
+                .filter(Boolean)
+            : [],
+        position: nextPosition,
+      });
+      onCreated();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to create field");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3>New field</h3>
+      {error && <div className="error-banner">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor="new-field-label">Label</label>
+          <input
+            id="new-field-label"
+            required
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="e.g. Case Number"
+          />
+        </div>
+        <div className="form-group">
+          <label htmlFor="new-field-type">Type</label>
+          <select id="new-field-type" value={fieldType} onChange={(e) => setFieldType(e.target.value as CustomFieldType)}>
+            {CUSTOM_FIELD_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        {fieldType === "dropdown" && (
+          <div className="form-group">
+            <label htmlFor="new-field-options">Options (one per line)</label>
+            <textarea
+              id="new-field-options"
+              required
+              rows={3}
+              value={optionsText}
+              onChange={(e) => setOptionsText(e.target.value)}
+              placeholder={"Open\nClosed\nPending"}
+            />
+          </div>
+        )}
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? "Creating..." : "Add field"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function EditCustomFieldForm({
+  cabinetId,
+  field,
+  onCancel,
+  onSaved,
+}: {
+  cabinetId: string;
+  field: CustomField;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const [label, setLabel] = useState(field.label);
+  const [fieldType, setFieldType] = useState<CustomFieldType>(field.field_type);
+  const [optionsText, setOptionsText] = useState(field.options.join("\n"));
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await api.patch(`/cabinets/${cabinetId}/custom-fields/${field.id}`, {
+        label,
+        field_type: fieldType,
+        options:
+          fieldType === "dropdown"
+            ? optionsText
+                .split("\n")
+                .map((o) => o.trim())
+                .filter(Boolean)
+            : [],
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save field");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3>Edit field</h3>
+      {error && <div className="error-banner">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor={`edit-field-label-${field.id}`}>Label</label>
+          <input
+            id={`edit-field-label-${field.id}`}
+            required
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </div>
+        <div className="form-group">
+          <label htmlFor={`edit-field-type-${field.id}`}>Type</label>
+          <select
+            id={`edit-field-type-${field.id}`}
+            value={fieldType}
+            onChange={(e) => setFieldType(e.target.value as CustomFieldType)}
+          >
+            {CUSTOM_FIELD_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        {fieldType === "dropdown" && (
+          <div className="form-group">
+            <label htmlFor={`edit-field-options-${field.id}`}>Options (one per line)</label>
+            <textarea
+              id={`edit-field-options-${field.id}`}
+              required
+              rows={3}
+              value={optionsText}
+              onChange={(e) => setOptionsText(e.target.value)}
+            />
+          </div>
+        )}
+        <div className="doc-actions">
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? "Saving..." : "Save"}
+          </button>
+          <button type="button" className="btn" onClick={onCancel} disabled={submitting}>
+            Cancel
+          </button>
+        </div>
       </form>
     </div>
   );

@@ -293,6 +293,27 @@ select {
   margin-right: 0.3rem;
 }
 
+.custom-field-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0.5rem 0 0;
+}
+
+.custom-field-row {
+  display: flex;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.custom-field-row dt {
+  font-weight: 500;
+}
+
+.custom-field-row dd {
+  margin: 0;
+}
+
 .ai-summary-block {
   background: var(--bg);
   border: 1px solid var(--border);

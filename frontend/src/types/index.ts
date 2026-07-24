@@ -40,9 +40,22 @@ export interface CabinetFile {
   title: string;
   description: string | null;
   tags: string[];
+  custom_field_values: Record<string, string>;
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+export type CustomFieldType = "text" | "number" | "date" | "dropdown";
+
+export interface CustomField {
+  id: string;
+  cabinet_id: string;
+  label: string;
+  field_type: CustomFieldType;
+  options: string[];
+  position: number;
+  created_at: string;
 }
 
 export interface Section {
